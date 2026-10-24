@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v0.4.0
+
+`go get github.com/hyz-is/arandu-investor@v0.4.0` with arandu-wallet v0.18.0,
+Framework v0.63.0 and Hesape v0.84.0, then `aru migrate`, then republish the
+views with `aru vendor:publish --tag=view` (compare, then `--apply`) and run
+`aru view:build`.
+
+- `ContractRequest.ShareBase` is required: a contract or an amendment without
+  it is refused with `share_base` "must be gross or net". Code that registers
+  contracts passes `investor.ShareOfNet` to keep the calculation it had, or
+  `investor.ShareOfGross`. `ContractRequest.ShowCosts` is false when left out,
+  which hides the costs from the investor: pass `true` to keep showing them.
+  The forms take `share_base` and `show_costs=1`.
+- The contracts already registered stay `net` with the costs shown. Moving
+  one to the gross, or hiding its costs, is an amendment
+  (`AmendContract`), never an update of the row.
+- The statement's JSON lines carry `public_ref` instead of `description` and
+  `external_ref`; a published statement view that drew `r.Description`
+  draws nothing there now and draws `r.PublicRef` instead.
+- Views to merge into published copies: `statement`, `projection`,
+  `dashboard` and `admin/investor` (`.ShowCosts`, `.Contract.Terms`,
+  `statementKinds`, the `share_base` select and the `show_costs` checkbox).
+
 ## v0.3.0
 
 `go get github.com/hyz-is/arandu-investor@v0.3.0`, then republish the views

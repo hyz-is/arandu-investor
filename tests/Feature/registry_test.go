@@ -23,7 +23,7 @@ const (
 func contractTerms() investor.ContractRequest {
 	return investor.ContractRequest{
 		Number: "C-001", SignedOn: "2026-10-01", StartsOn: "2026-10-01",
-		ShareBps: 1500, BillingDay: 20, Products: []string{"loccrm"},
+		ShareBps: 1500, ShareBase: investor.ShareOfNet, ShowCosts: true, BillingDay: 20, Products: []string{"loccrm"},
 		FileName: "contrato.pdf", FileType: "application/pdf",
 	}
 }

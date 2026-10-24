@@ -23,6 +23,10 @@ type Statement struct {
 	// Open marks the lines whose cost share is an estimate: they belong to the
 	// period that has not closed yet, whose costs are the projection's.
 	Open map[string]bool
+	// ShowCosts says whether the fees, the costs and the net are shown to
+	// whoever asked. False leaves them out: the lines that moved no revenue
+	// are gone and every figure but the gross is zero.
+	ShowCosts bool
 }
 
 // Projection is the open period of a contract: what it is expected to cost,
@@ -38,6 +42,9 @@ type Projection struct {
 	EstimatedNet          int64
 	EstimatedAmount       int64
 	EstimatedCostRatioPPM int64
+	// ShowCosts says whether the costs, the fees and the net are shown to
+	// whoever asked. False leaves the revenue so far and the share only.
+	ShowCosts bool
 }
 
 // ProjectedCost is one declared cost and how much of it falls in the open
@@ -149,7 +156,7 @@ func (s *InvestorService) StatementOf(ctx context.Context, actor security.Subjec
 		return nil, err
 	}
 
-	st := &Statement{Contract: *contract, Open: map[string]bool{}}
+	st := &Statement{Contract: *contract, Open: map[string]bool{}, ShowCosts: true}
 	for _, e := range rows {
 		if !scope.covers(e.ProductID) {
 			continue
@@ -171,6 +178,9 @@ func (s *InvestorService) StatementOf(ctx context.Context, actor security.Subjec
 		st.Costs += line.Cost
 		st.Net += line.Net
 	}
+	if !contract.CostsVisibleTo(actor) {
+		st.hideCosts()
+	}
 	return st, nil
 }
 
@@ -191,7 +201,14 @@ func (s *InvestorService) ProjectionOf(ctx context.Context, actor security.Subje
 	if original == nil {
 		return nil, ErrNotFound
 	}
-	return s.project(ctx, g, contract, original)
+	p, err := s.project(ctx, g, contract, original)
+	if err != nil {
+		return nil, err
+	}
+	if !contract.CostsVisibleTo(actor) {
+		p.hideCosts()
+	}
+	return p, nil
 }
 
 // project computes the open period after the caller authorized: from the end of
@@ -224,7 +241,7 @@ func (s *InvestorService) project(ctx context.Context, g security.Grant, contrac
 	if err != nil {
 		return nil, err
 	}
-	p := &Projection{Contract: *contract, PeriodStart: start, PeriodEnd: end}
+	p := &Projection{Contract: *contract, PeriodStart: start, PeriodEnd: end, ShowCosts: true}
 	revenue := map[string]int64{}
 	for _, e := range window {
 		if revenueKinds[e.Kind] || e.Kind == KindReversal {
@@ -248,7 +265,7 @@ func (s *InvestorService) project(ctx context.Context, g security.Grant, contrac
 		p.Costs = append(p.Costs, ProjectedCost{Item: v.Item, Products: v.Products, Amount: amount})
 		scoped = append(scoped, ScopedCost{Amount: amount, Scope: v.scopeOf()})
 	}
-	f := ComputeFigures(p.Gross, p.Fees, AllocateCosts(scoped, revenue, scope), contract.ShareBps)
+	f := ComputeFiguresOn(contract.ShareBase, p.Gross, p.Fees, AllocateCosts(scoped, revenue, scope), contract.ShareBps)
 	p.ProjectedCosts = f.Costs
 	p.EstimatedNet = f.Net
 	p.EstimatedAmount = f.Amount

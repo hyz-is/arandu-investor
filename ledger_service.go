@@ -149,6 +149,7 @@ func (s *InvestorService) insertEntry(ctx context.Context, actor security.Subjec
 	record.Description = strings.TrimSpace(in.Description)
 	record.Source = source
 	record.ExternalRef = ref
+	record.PublicRef = publicReference(record.ID)
 	record.CreatedBy = actor.ID
 	record.CreatedAt, record.UpdatedAt = now, now
 	if _, err := record.Save(ctx, g); err != nil {
@@ -206,6 +207,7 @@ func (s *InvestorService) ReverseEntry(ctx context.Context, actor security.Subje
 	}
 	record.Source = SourceManual
 	record.ExternalRef = ref
+	record.PublicRef = publicReference(record.ID)
 	record.ReversesID = original.ID
 	record.CreatedBy = actor.ID
 	record.CreatedAt, record.UpdatedAt = now, now
@@ -363,8 +365,10 @@ type CostView struct {
 	Products []string
 }
 
-// Costs lists the declared costs, for the admin and for the investors: what
-// the money is spent on is part of what an investor is shown.
+// Costs lists the declared costs, for the admin and for the investors whose
+// contract shows the costs: what the money is spent on is part of what such an
+// investor is shown. An investor none of whose contracts shows them is
+// refused.
 func (s *InvestorService) Costs(ctx context.Context, actor security.Subject) ([]CostView, error) {
 	g, err := security.Authorize(ctx, s.policy, actor, DashboardView, Investor{})
 	if err != nil {
@@ -373,7 +377,7 @@ func (s *InvestorService) Costs(ctx context.Context, actor security.Subject) ([]
 	// The probe for DashboardView answers yes to anybody signed in; the costs
 	// are shown to the admin and to the investors, so somebody who is neither
 	// is refused on their row.
-	if !actor.HasRole(AdminRole) {
+	if !IsAdmin(actor) {
 		me, err := Investors(s.db).Where("user_id", "=", actor.ID).First(ctx, g)
 		if err != nil {
 			return nil, err
@@ -383,6 +387,19 @@ func (s *InvestorService) Costs(ctx context.Context, actor security.Subject) ([]
 		}
 		if _, err := security.Authorize(ctx, s.policy, actor, DashboardView, *me); err != nil {
 			return nil, err
+		}
+		// The costs are the investor's to read only under a contract that
+		// shows them.
+		shown, err := s.costsShown(ctx, g, actor, me.ID)
+		if err != nil {
+			return nil, err
+		}
+		visible := false
+		for _, v := range shown {
+			visible = visible || v
+		}
+		if !visible {
+			return nil, fmt.Errorf("investor: no contract of %s shows the costs: %w", me.ID, security.ErrForbidden)
 		}
 	}
 	return s.loadCosts(ctx, g)

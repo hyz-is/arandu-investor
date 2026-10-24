@@ -94,6 +94,10 @@ func New(cfg Config, db *data.DB, sessions *security.SessionStore) (*Module, err
 	svc.wallets = cfg.Wallet
 	svc.payer = cfg.Payer
 	svc.activity = cfg.Activity
+	if cfg.Now != nil {
+		now := cfg.Now
+		svc.now = func() time.Time { return now().UTC() }
+	}
 	m := &Module{
 		cfg:      cfg,
 		svc:      svc,
@@ -253,7 +257,7 @@ func (m *Module) localized(handler func(*fhttp.Context) error) func(*fhttp.Conte
 }
 
 // today is the day it is in the application's timezone.
-func (m *Module) today() Day { return DayOf(time.Now(), m.cfg.Location) }
+func (m *Module) today() Day { return DayOf(m.svc.now(), m.cfg.Location) }
 
 // PublishCommand is what an application runs to take ownership of the views
 // this package offers.
@@ -408,7 +412,7 @@ func (m *Module) show(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now().In(m.cfg.Location)
+	now := m.svc.now().In(m.cfg.Location)
 	u := m.URLs()
 	return ctx.View(ViewAdminInvestor, AdminInvestorPageData{
 		Screen:              sc,
@@ -453,7 +457,7 @@ func (m *Module) mine(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now().In(m.cfg.Location)
+	now := m.svc.now().In(m.cfg.Location)
 	available, held, year, withdrawn := invoiceTotals(invoices, now.Year())
 	row := investorRow(m.URLs(), sc.Labels, record)
 	months, years := reportLinks(m.URLs().MyReports(), contracts, now)
@@ -475,7 +479,19 @@ func (m *Module) mine(ctx *fhttp.Context) error {
 		PayoutAccountsURL: m.URLs().PayoutAccounts(),
 		ReportMonths:      months,
 		ReportYears:       years,
+		ShowCosts:         anyCostsShown(invoices),
 	})
+}
+
+// anyCostsShown says whether any of the invoices carries its costs, so a
+// table of them draws the columns.
+func anyCostsShown(views []InvoiceView) bool {
+	for _, v := range views {
+		if v.ShowCosts {
+			return true
+		}
+	}
+	return false
 }
 
 // store registers one investor.
@@ -570,6 +586,8 @@ func contractForm(ctx *fhttp.Context) (ContractRequest, io.ReadCloser, error) {
 		BillingDay:  day,
 		AllProducts: ctx.Request.FormValue("all_products") == "1" || ctx.Request.FormValue("all_products") == "true",
 		Products:    splitProducts(ctx.Request.MultipartForm.Value["products"]),
+		ShareBase:   ShareBase(ctx.Request.FormValue("share_base")),
+		ShowCosts:   ctx.Request.FormValue("show_costs") == "1" || ctx.Request.FormValue("show_costs") == "true",
 	}
 	// A form ticks "the whole application" by default; naming products is
 	// what narrows it.
@@ -712,7 +730,7 @@ func (m *Module) statement(ctx *fhttp.Context) error {
 		Screen: sc, Contract: contract, Rows: rows,
 		Gross: brl(st.Gross), Fees: brl(st.Fees), Costs: brl(st.Costs), Net: brl(st.Net),
 		From: string(from), To: string(to), Kind: ctx.Query("kind"), Product: ctx.Query("product"),
-		URL: contract.StatementURL, HasEstimates: estimates,
+		URL: contract.StatementURL, HasEstimates: estimates, ShowCosts: st.ShowCosts,
 	})
 }
 
@@ -747,6 +765,7 @@ func (m *Module) projection(ctx *fhttp.Context) error {
 		PeriodStart: dayText(p.PeriodStart), PeriodEnd: dayText(p.PeriodEnd.AddDays(-1)),
 		Costs: costs, Gross: brl(p.Gross), Fees: brl(p.Fees), ProjectedCosts: brl(p.ProjectedCosts),
 		Ratio: ratioText(p.EstimatedCostRatioPPM), EstimatedNet: brl(p.EstimatedNet), EstimatedAmount: brl(p.EstimatedAmount),
+		ShowCosts: p.ShowCosts,
 	})
 }
 
@@ -1191,7 +1210,7 @@ func (m *Module) asOf(ctx *fhttp.Context) (Day, error) {
 		}
 		return d, nil
 	}
-	return DayOf(time.Now(), m.cfg.Location), nil
+	return DayOf(m.svc.now(), m.cfg.Location), nil
 }
 
 // Migrations declares the schema this module owns.
@@ -1203,8 +1222,18 @@ func (m *Module) Migrations() []foundation.Migration {
 		createInvestors{}, createContracts{}, createContractProducts{},
 		createEntries{}, createCostItems{}, createCostItemProducts{},
 		createInvoices{}, createInvoiceEntries{},
+		addContractShareBase{}, addEntryPublicRef{},
 	}
 }
+
+// The names of the migrations declared beside the schema they change, in
+// schema.go. Each one is fixed once the package is published: the name carries
+// the order, and an applied name that changed meaning is a change missing
+// everywhere it already ran.
+const (
+	migrationContractShareBase = "20261024_0009_add_investor_contract_share_base"
+	migrationEntryPublicRef    = "20261024_0010_add_investor_entry_public_ref"
+)
 
 // The migration is reversible, and the assertion is here rather than discovered
 // at rollback: the migrator tests for Down with a type assertion, so a Down

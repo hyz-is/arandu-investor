@@ -23,9 +23,16 @@ func day(s string) time.Time {
 // 20th, with the share given, over the products given or everything.
 func contractOver(t *testing.T, w world, owner *investor.Investor, share int64, products ...string) *investor.Contract {
 	t.Helper()
+	return contractOn(t, w, owner, share, investor.ShareOfNet, true, products...)
+}
+
+// contractOn is contractOver with the base of the share and whether the
+// investor reads the costs.
+func contractOn(t *testing.T, w world, owner *investor.Investor, share int64, base investor.ShareBase, showCosts bool, products ...string) *investor.Contract {
+	t.Helper()
 	terms := investor.ContractRequest{
 		Number: "C-" + owner.UserID, SignedOn: "2026-09-15", StartsOn: "2026-09-20",
-		ShareBps: share, BillingDay: 20, AllProducts: len(products) == 0, Products: products,
+		ShareBps: share, ShareBase: base, ShowCosts: showCosts, BillingDay: 20, AllProducts: len(products) == 0, Products: products,
 		FileName: "contrato.pdf", FileType: "application/pdf",
 	}
 	c, err := w.svc.CreateContract(context.Background(), admin(), owner.ID, terms, strings.NewReader("%PDF"))

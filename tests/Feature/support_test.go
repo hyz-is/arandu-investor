@@ -53,6 +53,18 @@ type world struct {
 // builds the module over it, with a Disk for the contracts.
 func install(t *testing.T) world {
 	t.Helper()
+	return installWith(t, nil)
+}
+
+// installAt is install with the module's clock held at an instant.
+func installAt(t *testing.T, now time.Time) world {
+	t.Helper()
+	return installWith(t, func(c *investor.Config) { c.Now = func() time.Time { return now } })
+}
+
+// installWith is install with the module's configuration changed first.
+func installWith(t *testing.T, change func(*investor.Config)) world {
+	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "investor.sqlite")
 	handle, err := sql.Open(sqliteconnector.SQLiteConnector{}.DriverName(), "file:"+path+dsn)
@@ -77,7 +89,11 @@ func install(t *testing.T) world {
 	if err != nil {
 		t.Fatalf("building arandu-activitylog: %v", err)
 	}
-	module, err := investor.New(investor.Config{Files: testDisk(t), Wallet: walletModule.Service(), Activity: activity.Logger()}, db, sessions)
+	cfg := investor.Config{Files: testDisk(t), Wallet: walletModule.Service(), Activity: activity.Logger()}
+	if change != nil {
+		change(&cfg)
+	}
+	module, err := investor.New(cfg, db, sessions)
 	if err != nil {
 		t.Fatalf("building the module: %v", err)
 	}

@@ -88,7 +88,11 @@
         "holder_name": "Holder",
         "holder_document": "Holder's document",
         "request_id": "Withdrawal request",
-        "receipt_name": "Receipt file name"
+        "receipt_name": "Receipt file name",
+        "share_base": "Share base",
+        "show_costs": "Investor reads the costs",
+        "public_ref": "Reference",
+        "revenue": "Revenue"
     },
     "screen": {
         "dashboard_title": "Investor dashboard",
@@ -160,7 +164,17 @@
         "pending_title": "Requests to pay",
         "pending_empty": "No request is waiting to be paid.",
         "open_ended": "open-ended",
-        "reports_empty": "The reports start with your first contract."
+        "reports_empty": "The reports start with your first contract.",
+        "share_terms_gross": ":share of the gross revenue",
+        "share_terms_net": ":share of the net result",
+        "statement_revenue_lead": "Each entry of revenue the contract counts, with its public reference.",
+        "projection_revenue_lead": "The revenue of the open period so far and the share it comes to.",
+        "revenue_so_far": "Revenue so far",
+        "estimate_revenue_note": "The share is an estimate until the period closes; the final figure comes with the invoice.",
+        "costs_shown": "Costs shown",
+        "costs_hidden": "Costs hidden",
+        "share_base_hint": "Gross ignores the fees and the costs; net takes the share after them. Changing it later is an amendment.",
+        "show_costs_hint": "Unchecked, the investor reads the revenue and their share only. The admin always reads everything."
     },
     "control": {
         "search_label": "Search :label",
@@ -189,7 +203,8 @@
         "view_receipt": "View receipt",
         "request_withdrawal": "Request withdrawal",
         "add_pix": "Add PIX key",
-        "add_bank": "Add bank account"
+        "add_bank": "Add bank account",
+        "choose": "Choose"
     },
     "kind": {
         "sale": "Sale",
@@ -326,7 +341,8 @@
         "account_required": "choose the account to be paid into",
         "books_sort": "is not a column the books can be ordered by",
         "reason_required": "is required, up to :max characters",
-        "account_details": "describe the account: a PIX key, a bank account, an address"
+        "account_details": "describe the account: a PIX key, a bank account, an address",
+        "share_base": "must be gross or net"
     },
     "report": {
         "summary_sheet": "Summary",
@@ -365,5 +381,9 @@
         "10": "October",
         "11": "November",
         "12": "December"
+    },
+    "share_base": {
+        "gross": "Gross revenue",
+        "net": "Net result"
     }
 }

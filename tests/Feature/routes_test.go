@@ -464,7 +464,7 @@ func contractUpload() (string, string) {
 	w := multipart.NewWriter(&body)
 	for field, value := range map[string]string{
 		"number": "C-001", "signed_on": "2026-10-01", "starts_on": "2026-10-01",
-		"share_bps": "1500", "billing_day": "20", "all_products": "1",
+		"share_bps": "1500", "share_base": "net", "billing_day": "20", "all_products": "1",
 	} {
 		_ = w.WriteField(field, value)
 	}

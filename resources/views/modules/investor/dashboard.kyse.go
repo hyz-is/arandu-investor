@@ -44,7 +44,7 @@ func dashboardContracts(data DashboardData) components.DataTableProps {
 		}
 		rows = append(rows, components.TableRow{Key: c.ID, Cells: []components.TableCell{
 			{Text: c.Number + " v" + strconv.Itoa(c.Version)},
-			{Text: c.Share},
+			{Text: c.Terms},
 			{Text: c.Products},
 			{Text: strconv.Itoa(c.BillingDay), SortValue: strconv.Itoa(100 + c.BillingDay)},
 			{Text: c.Period},
@@ -79,34 +79,38 @@ func dashboardInvoices(data DashboardData) components.DataTableProps {
 		if i.ReceiptURL != "" {
 			withdrawal += " " + components.Link(components.LinkProps{Label: data.Labels.T("control.view_receipt"), URL: i.ReceiptURL, Variant: "hover"})
 		}
-		rows = append(rows, components.TableRow{Key: i.ID, Cells: []components.TableCell{
-			{Text: i.Period},
-			{Text: i.Gross},
-			{Text: i.Fees},
-			{Text: i.Costs},
-			{Text: i.Net},
-			{Text: i.Share},
-			{Text: i.Amount},
-			{HTML: components.Badge(components.BadgeProps{Label: i.Status, Variant: statusVariant(i.StatusKey)})},
-			{HTML: withdrawal},
-		}})
+		cells := []components.TableCell{{Text: i.Period}, {Text: i.Gross}}
+		if data.ShowCosts {
+			cells = append(cells, components.TableCell{Text: i.Fees}, components.TableCell{Text: i.Costs}, components.TableCell{Text: i.Net})
+		}
+		cells = append(cells,
+			components.TableCell{Text: i.Share},
+			components.TableCell{Text: i.Amount},
+			components.TableCell{HTML: components.Badge(components.BadgeProps{Label: i.Status, Variant: statusVariant(i.StatusKey)})},
+			components.TableCell{HTML: withdrawal})
+		rows = append(rows, components.TableRow{Key: i.ID, Cells: cells})
 	}
+	columns := []components.TableColumn{
+		{Label: data.Labels.T("field.period"), Key: "period"},
+		{Label: data.Labels.T("field.revenue"), Key: "gross", Hideable: true, Align: "end"},
+	}
+	if data.ShowCosts {
+		columns = append(columns,
+			components.TableColumn{Label: data.Labels.T("field.fees"), Key: "fees", Hideable: true, Align: "end"},
+			components.TableColumn{Label: data.Labels.T("field.costs"), Key: "costs", Hideable: true, Align: "end"},
+			components.TableColumn{Label: data.Labels.T("field.net"), Key: "net", Align: "end"})
+	}
+	columns = append(columns,
+		components.TableColumn{Label: data.Labels.T("field.share"), Key: "share", Hideable: true},
+		components.TableColumn{Label: data.Labels.T("field.amount"), Key: "amount", Align: "end"},
+		components.TableColumn{Label: data.Labels.T("field.status"), Key: "status"},
+		components.TableColumn{Label: data.Labels.T("field.withdrawal"), Key: "withdrawal"})
 	return components.DataTableProps{
 		ID: "investor-invoices", Label: data.Labels.T("screen.invoices_title"),
 		ColumnsLabel: data.Labels.T("control.columns"), Lines: data.TableLines(), Complete: true, PageSize: 12,
-		Columns: []components.TableColumn{
-			{Label: data.Labels.T("field.period"), Key: "period"},
-			{Label: data.Labels.T("field.gross"), Key: "gross", Hideable: true, Align: "right"},
-			{Label: data.Labels.T("field.fees"), Key: "fees", Hideable: true, Align: "right"},
-			{Label: data.Labels.T("field.costs"), Key: "costs", Hideable: true, Align: "right"},
-			{Label: data.Labels.T("field.net"), Key: "net", Align: "right"},
-			{Label: data.Labels.T("field.share"), Key: "share", Hideable: true},
-			{Label: data.Labels.T("field.amount"), Key: "amount", Align: "right"},
-			{Label: data.Labels.T("field.status"), Key: "status"},
-			{Label: data.Labels.T("field.withdrawal"), Key: "withdrawal"},
-		},
-		Rows:  rows,
-		Empty: components.EmptyProps{Title: data.Labels.T("screen.invoices_empty")},
+		Columns: columns,
+		Rows:    rows,
+		Empty:   components.EmptyProps{Title: data.Labels.T("screen.invoices_empty")},
 	}
 }
 

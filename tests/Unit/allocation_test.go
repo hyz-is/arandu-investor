@@ -140,3 +140,43 @@ func TestEveryLineCarriesItsShareOfTheCostsAndTheyAddUp(t *testing.T) {
 		t.Fatalf("a refund or a pure fee carried part of the costs: %d, %d", uneven[3].Cost, uneven[4].Cost)
 	}
 }
+
+func TestTheShareIsTakenOfTheBaseTheContractNames(t *testing.T) {
+	t.Parallel()
+
+	// The owner's example again: R$ 30.000 billed, R$ 300 of fees, R$ 6.000
+	// of costs, 15%. On the gross the investor is paid R$ 4.500, whatever the
+	// fees and the costs were; on the net, R$ 3.555.
+	gross := investor.ComputeFiguresOn(investor.ShareOfGross, 3000000, 30000, 600000, 1500)
+	if gross.Amount != 450000 || gross.Basis != 3000000 || gross.Base != investor.ShareOfGross {
+		t.Fatalf("on the gross: amount %d basis %d base %s; want 450000 on 3000000", gross.Amount, gross.Basis, gross.Base)
+	}
+	// The net and the ratio are still computed: the admin reads them.
+	if gross.Net != 2370000 || gross.CostRatioPPM != 200000 {
+		t.Fatalf("on the gross the net is %d and the ratio %d, want 2370000 and 200000", gross.Net, gross.CostRatioPPM)
+	}
+	net := investor.ComputeFiguresOn(investor.ShareOfNet, 3000000, 30000, 600000, 1500)
+	if net.Amount != 355500 || net.Basis != 2370000 {
+		t.Fatalf("on the net: amount %d basis %d; want 355500 on 2370000", net.Amount, net.Basis)
+	}
+	if old := investor.ComputeFigures(3000000, 30000, 600000, 1500); old != net {
+		t.Fatalf("ComputeFigures is %+v, want the net calculation %+v", old, net)
+	}
+
+	// A period whose costs ate the revenue still pays a share of the gross,
+	// and pays nothing on the net.
+	if f := investor.ComputeFiguresOn(investor.ShareOfGross, 500000, 10000, 600000, 1500); f.Amount != 75000 {
+		t.Fatalf("a losing period on the gross paid %d, want 75000", f.Amount)
+	}
+	if f := investor.ComputeFiguresOn(investor.ShareOfNet, 500000, 10000, 600000, 1500); f.Amount != 0 {
+		t.Fatalf("a losing period on the net paid %d, want 0", f.Amount)
+	}
+	// A period of refunds only pays nothing on either base.
+	if f := investor.ComputeFiguresOn(investor.ShareOfGross, -10000, 0, 0, 1500); f.Amount != 0 {
+		t.Fatalf("a period of refunds paid %d on the gross", f.Amount)
+	}
+	// An unknown base is the net, the calculation of earlier releases.
+	if f := investor.ComputeFiguresOn("", 3000000, 30000, 600000, 1500); f.Amount != 355500 || f.Base != investor.ShareOfNet {
+		t.Fatalf("an empty base paid %d on %s", f.Amount, f.Base)
+	}
+}

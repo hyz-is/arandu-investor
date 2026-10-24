@@ -1,7 +1,10 @@
 package investor
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/arandu-io/hesape/database/model"
@@ -56,6 +59,10 @@ type Entry struct {
 
 	// ReversesID is the entry a reversal undoes. Empty on every other kind.
 	ReversesID string `db:"reverses_id"`
+
+	// PublicRef is the reference an investor reads the entry by, derived
+	// from its id when it is written: never the buyer, never ExternalRef.
+	PublicRef string `db:"public_ref"`
 
 	CreatedBy string    `db:"created_by"`
 	CreatedAt time.Time `db:"created_at"`
@@ -202,7 +209,10 @@ type Invoice struct {
 	CostRatioPPM int64 `db:"cost_ratio_ppm"`
 
 	ShareBps int64 `db:"share_bps"`
-	Amount   int64 `db:"amount"`
+	// ShareBase is what ShareBps was taken of when the period closed, kept
+	// so a later amendment does not change how a closed period reads.
+	ShareBase ShareBase `db:"share_base"`
+	Amount    int64     `db:"amount"`
 
 	Status InvoiceStatus `db:"status"`
 
@@ -281,6 +291,27 @@ func (e Entry) Reverse() (Entry, error) {
 		Description: "Estorno: " + e.Description,
 		ReversesID:  e.ID,
 	}, nil
+}
+
+// PublicReference is how the entry is named to an investor: a reference
+// derived from the entry's own identifier, which says nothing of the buyer,
+// the payment or the caller's identifier, and is the same every time it is
+// read. Twelve hexadecimal digits in three groups: "3F2A-9C01-B7E4".
+func (e Entry) PublicReference() string {
+	if e.PublicRef != "" {
+		return e.PublicRef
+	}
+	return publicReference(e.ID)
+}
+
+// publicReference derives the public reference of an entry from its id.
+func publicReference(id string) string {
+	if id == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("investor:entry:" + id))
+	h := strings.ToUpper(hex.EncodeToString(sum[:6]))
+	return h[0:4] + "-" + h[4:8] + "-" + h[8:12]
 }
 
 // cents formats centavos as the decimal text arandu-wallet takes: 12345 is

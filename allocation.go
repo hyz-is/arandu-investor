@@ -192,21 +192,42 @@ type Figures struct {
 	Net          int64
 	CostRatioPPM int64
 	ShareBps     int64
-	Amount       int64
+	// Base is what the share was taken of, and Basis that amount: the gross
+	// or the net.
+	Base   ShareBase
+	Basis  int64
+	Amount int64
 }
 
 // ComputeFigures turns the contract's gross, fees and allocated costs into the
-// net and the investor's amount. A net of zero or less gives no amount.
+// net and the investor's share of the net. A net of zero or less gives no
+// amount. It is ComputeFiguresOn with ShareOfNet.
 func ComputeFigures(gross, fees, costs, shareBps int64) Figures {
-	f := Figures{Gross: gross, Fees: fees, Costs: costs, ShareBps: shareBps}
+	return ComputeFiguresOn(ShareOfNet, gross, fees, costs, shareBps)
+}
+
+// ComputeFiguresOn turns the contract's gross, fees and allocated costs into
+// the net and the investor's amount, the share taken of the base the contract
+// names: the gross revenue, ignoring the fees and the costs, or the net. A
+// base of zero or less gives no amount, and no loss is carried over. The net
+// and the cost ratio are computed either way: the admin reads them whatever
+// the investor is paid on.
+func ComputeFiguresOn(base ShareBase, gross, fees, costs, shareBps int64) Figures {
+	f := Figures{Gross: gross, Fees: fees, Costs: costs, ShareBps: shareBps, Base: base}
 	f.Net = gross - fees - costs
 	if gross > 0 {
 		f.CostRatioPPM = roundDiv(costs*1_000_000, gross)
 	}
-	if f.Net > 0 {
+	f.Basis = f.Net
+	if base == ShareOfGross {
+		f.Basis = gross
+	} else {
+		f.Base = ShareOfNet
+	}
+	if f.Basis > 0 {
 		// Floor, never round up: the centavo the division leaves stays with the
-		// application, so the sum of what is paid out never exceeds the net.
-		f.Amount = f.Net * shareBps / 10000
+		// application, so the sum of what is paid out never exceeds the base.
+		f.Amount = f.Basis * shareBps / 10000
 	}
 	return f
 }

@@ -73,26 +73,49 @@ func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subj
 		return err
 	}
 
+	shown, err := s.costsShown(ctx, g, actor, owner.ID)
+	if err != nil {
+		return err
+	}
+	// The costs are in the report only when every contract it covers shows
+	// them to whoever asked: a report is one table, and a column that is
+	// there for one contract is there for all of them.
+	costs := true
+	for _, inv := range invoices {
+		costs = costs && shown[inv.RootID]
+	}
+
 	l := s.labelsFor(ctx)
 	summary := sheet{name: l.T("report.summary_sheet"), rows: [][]cell{
 		rowOf(bold(l.line("report.monthly_title", translation.Replace{"month": l.Month(month), "year": year}))),
 		rowOf(text(l.T("noun.investor")), text(owner.DisplayName())),
 		rowOf(text(l.T("field.document")), text(formattedDocument(*owner))),
 		blankRow(),
-		rowOf(bold(l.T("field.period")), bold(l.T("field.gross")), bold(l.T("field.fees")), bold(l.T("field.costs")),
-			bold(l.T("field.net")), bold(l.T("field.share")), bold(l.T("field.amount")), bold(l.T("field.status"))),
 	}}
-	detail := sheet{name: l.T("report.entries_sheet"), rows: [][]cell{
-		rowOf(bold(l.T("field.occurred_on")), bold(l.T("field.product")), bold(l.T("field.kind")), bold(l.T("field.description")),
+	detail := sheet{name: l.T("report.entries_sheet")}
+	if costs {
+		summary.rows = append(summary.rows, rowOf(bold(l.T("field.period")), bold(l.T("field.gross")), bold(l.T("field.fees")), bold(l.T("field.costs")),
+			bold(l.T("field.net")), bold(l.T("field.share")), bold(l.T("field.amount")), bold(l.T("field.status"))))
+		detail.rows = append(detail.rows, rowOf(bold(l.T("field.occurred_on")), bold(l.T("field.product")), bold(l.T("field.kind")), bold(l.T("field.description")),
 			bold(l.T("report.gross")), bold(l.T("field.fee")), bold(l.T("field.fee_detail")), bold(l.T("field.cost_share")),
-			bold(l.T("field.line_net"))),
-	}}
+			bold(l.T("field.line_net"))))
+	} else {
+		summary.rows = append(summary.rows, rowOf(bold(l.T("field.period")), bold(l.T("field.gross")),
+			bold(l.T("field.share")), bold(l.T("field.amount")), bold(l.T("field.status"))))
+		detail.rows = append(detail.rows, rowOf(bold(l.T("field.occurred_on")), bold(l.T("field.product")), bold(l.T("field.kind")),
+			bold(l.T("field.public_ref")), bold(l.T("report.gross"))))
+	}
 	var total int64
 	for _, inv := range invoices {
-		summary.rows = append(summary.rows, rowOf(
-			text(l.line("report.period", translation.Replace{"from": string(inv.PeriodStart), "to": string(inv.PeriodEnd.AddDays(-1))})),
-			money(inv.Gross), money(inv.Fees), money(inv.Costs), money(inv.Net),
-			percentBps(inv.ShareBps), money(inv.Amount), text(l.Status(inv.Status))))
+		period := text(l.line("report.period", translation.Replace{"from": string(inv.PeriodStart), "to": string(inv.PeriodEnd.AddDays(-1))}))
+		if costs {
+			summary.rows = append(summary.rows, rowOf(period,
+				money(inv.Gross), money(inv.Fees), money(inv.Costs), money(inv.Net),
+				percentBps(inv.ShareBps), money(inv.Amount), text(l.Status(inv.Status))))
+		} else {
+			summary.rows = append(summary.rows, rowOf(period,
+				money(inv.Gross), percentBps(inv.ShareBps), money(inv.Amount), text(l.Status(inv.Status))))
+		}
 		total += inv.Amount
 
 		links, err := InvoiceEntries(s.db).Where("invoice_id", "=", inv.ID).Get(ctx, g)
@@ -111,6 +134,14 @@ func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subj
 			return err
 		}
 		for _, e := range entries {
+			if !costs {
+				if !revenueLine(*e) {
+					continue
+				}
+				detail.rows = append(detail.rows, rowOf(
+					text(string(e.OccurredOn)), text(e.ProductID), text(l.Kind(e.Kind)), text(e.PublicReference()), money(e.Gross)))
+				continue
+			}
 			var cost int64
 			if e.Gross > 0 {
 				cost = roundDiv(e.Gross*inv.CostRatioPPM, 1_000_000)
@@ -120,8 +151,11 @@ func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subj
 				money(e.Gross), money(e.Fee), text(e.FeeDetail), money(cost), money(e.Gross-e.Fee-cost)))
 		}
 	}
-	summary.rows = append(summary.rows, blankRow(), rowOf(bold(l.T("report.month_total")), text(""), text(""), text(""),
-		text(""), text(""), money(total)))
+	totalRow := rowOf(bold(l.T("report.month_total")), text(""), text(""), text(""), text(""), text(""), money(total))
+	if !costs {
+		totalRow = rowOf(bold(l.T("report.month_total")), text(""), text(""), money(total))
+	}
+	summary.rows = append(summary.rows, blankRow(), totalRow)
 	return writeWorkbook(w, []sheet{summary, detail})
 }
 

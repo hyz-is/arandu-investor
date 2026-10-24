@@ -10,6 +10,50 @@ a release is corrected by another release and never by moving a tag.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-10-24
+
+### Added
+
+- `Contract.ShareBase` and `ContractRequest.ShareBase`: what the share is
+  taken of, `ShareOfGross` (the period's gross revenue, whatever the fees and
+  the costs) or `ShareOfNet` (gross less fees and costs, the calculation of
+  earlier releases). Required on every new contract and amendment; changing it
+  is an amendment, never an edit. `ShareBases`, `ShareBase.Valid`,
+  `ShareBase.OfGross`, `Screen.ShareBaseOptions`.
+- `Contract.ShowCosts` and `ContractRequest.ShowCosts`: whether the investor
+  reads the fees, the costs, the taxes, the expenses and the net. With
+  `false`, the investor's statement, projection, invoices, monthly report and
+  JSON responses carry the revenue and the share only -- the lines that moved
+  no revenue are left out and the figures are removed, not only undrawn --
+  and the declared costs are refused to them (403). The admin reads
+  everything. `Contract.CostsVisibleTo`; `Statement.ShowCosts`,
+  `Projection.ShowCosts`, `InvoiceView.ShowCosts` and the page data's
+  `ShowCosts`.
+- `ComputeFiguresOn(base, gross, fees, costs, shareBps)`; `Figures.Base` and
+  `Figures.Basis`, the amount the share was taken of. `Invoice.ShareBase`
+  keeps the base a period closed on.
+- `Entry.PublicRef` and `Entry.PublicReference()`: the reference an investor
+  reads an entry by, derived from its id -- never the buyer, the description
+  or `ExternalRef`. The statement shows it in place of the description, in
+  the screen and in the JSON response, whoever asks.
+- `ContractRow.ShareBase`, `ShareBaseKey`, `Terms` ("15,00% do faturamento
+  bruto") and `ShowCosts`; `InvoiceRow.ShowCosts`; `StatementRow.PublicRef`;
+  `Screen.RevenueKindOptions`.
+- `Config.Now`, the clock every timestamp and every "today" is read from.
+- The migrations `20261024_0009_add_investor_contract_share_base` (existing
+  contracts and invoices stay `net`, costs shown) and
+  `20261024_0010_add_investor_entry_public_ref` (fills the reference of the
+  entries already recorded).
+
+### Changed
+
+- Requires Framework v0.63.0, Hesape v0.84.0, Kyse v0.42.1 and arandu-wallet
+  v0.18.0; the manifest's framework floor is `>= 0.63`.
+- The statement's JSON lines carry `public_ref` and no longer `description`
+  or `external_ref`; `StatementRow.Description` is left empty.
+- `Costs` asks `IsAdmin`, so an admin held as `AdminAction` reads the costs
+  like one with the role.
+
 ## [0.3.0] - 2026-10-23
 
 ### Added

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/arandu-io/framework/security"
 	"github.com/arandu-io/hesape/database/model"
 )
 
@@ -40,8 +41,19 @@ type Contract struct {
 	StartsOn Day `db:"starts_on"`
 	EndsOn   Day `db:"ends_on"`
 
-	// ShareBps is the investor's share of the net, in basis points: 1500 is 15%.
+	// ShareBps is the investor's share, in basis points: 1500 is 15%. What it
+	// is a share of is ShareBase.
 	ShareBps int64 `db:"share_bps"`
+
+	// ShareBase is what the share is taken of: the period's gross revenue, or
+	// its net after the fees and the costs. A change of base is a new version
+	// of the contract, never an edit of this one.
+	ShareBase ShareBase `db:"share_base"`
+
+	// ShowCosts says whether the investor reads the fees, the costs and the
+	// net of their periods. False shows them the revenue and their share and
+	// nothing else; the admin reads everything either way.
+	ShowCosts Flag `db:"show_costs"`
 
 	// BillingDay is the day of the month the contract's period closes, 1 to 28.
 	BillingDay int `db:"billing_day"`
@@ -76,6 +88,33 @@ const (
 	// ContractSuperseded was replaced by an amendment.
 	ContractSuperseded ContractStatus = "superseded"
 )
+
+// ShareBase is what a contract's share is taken of.
+type ShareBase string
+
+const (
+	// ShareOfGross takes the share of the period's gross revenue, whatever
+	// the fees and the costs were.
+	ShareOfGross ShareBase = "gross"
+	// ShareOfNet takes the share of the gross less the fees and the costs
+	// shared out over it: the calculation of earlier releases.
+	ShareOfNet ShareBase = "net"
+)
+
+// ShareBases are the bases a contract can take its share of, in the order a
+// form offers them.
+var ShareBases = []ShareBase{ShareOfGross, ShareOfNet}
+
+// Valid reports whether the base is one a contract can take.
+func (b ShareBase) Valid() bool { return b == ShareOfGross || b == ShareOfNet }
+
+// OfGross reports whether the share is taken of the gross revenue.
+func (b ShareBase) OfGross() bool { return b == ShareOfGross }
+
+// CostsVisibleTo says whether this version shows the fees, the costs and the
+// net to the subject: always to the admin, and to the investor when the
+// contract says so.
+func (c Contract) CostsVisibleTo(s security.Subject) bool { return bool(c.ShowCosts) || IsAdmin(s) }
 
 var contractTable = model.NewTable(model.TableSpec{
 	Name:      contractsTable,
@@ -255,6 +294,8 @@ func (r ContractResource) ToArray() map[string]any {
 		"starts_on":    string(r.c.StartsOn),
 		"ends_on":      string(r.c.EndsOn),
 		"share_bps":    r.c.ShareBps,
+		"share_base":   string(r.c.ShareBase),
+		"show_costs":   bool(r.c.ShowCosts),
 		"billing_day":  r.c.BillingDay,
 		"all_products": bool(r.c.AllProducts),
 		"products":     products,

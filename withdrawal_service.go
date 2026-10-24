@@ -21,6 +21,9 @@ import (
 type InvoiceView struct {
 	Invoice    Invoice
 	Withdrawal *wallet.WithdrawalRequest
+	// ShowCosts says whether the invoice's fees, costs and net are shown to
+	// whoever asked; false leaves them at zero.
+	ShowCosts bool
 }
 
 // Withdrawn reports whether the invoice was paid out.
@@ -104,7 +107,15 @@ func (s *InvestorService) WithdrawInvoice(ctx context.Context, actor security.Su
 	}); err != nil {
 		return nil, err
 	}
-	return &InvoiceView{Invoice: *invoice, Withdrawal: req}, nil
+	answer := &InvoiceView{Invoice: *invoice, Withdrawal: req, ShowCosts: true}
+	shown, err := s.costsShown(ctx, g, actor, owner.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !shown[invoice.RootID] {
+		answer.hideCosts()
+	}
+	return answer, nil
 }
 
 // InvoiceViews lists one investor's invoices with the state of each one's
@@ -129,11 +140,18 @@ func (s *InvestorService) InvoiceViews(ctx context.Context, actor security.Subje
 	if err != nil {
 		return nil, err
 	}
+	shown, err := s.costsShown(ctx, g, actor, owner.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]InvoiceView, 0, len(invoices))
 	for _, inv := range invoices {
 		v, err := s.viewOf(ctx, actor, inv)
 		if err != nil {
 			return nil, err
+		}
+		if !shown[inv.RootID] {
+			v.hideCosts()
 		}
 		out = append(out, *v)
 	}
@@ -143,7 +161,7 @@ func (s *InvestorService) InvoiceViews(ctx context.Context, actor security.Subje
 // viewOf reads the invoice's latest withdrawal request from arandu-wallet,
 // asked as the same subject, so the wallet's own policy decides what it shows.
 func (s *InvestorService) viewOf(ctx context.Context, actor security.Subject, inv *Invoice) (*InvoiceView, error) {
-	v := &InvoiceView{Invoice: *inv}
+	v := &InvoiceView{Invoice: *inv, ShowCosts: true}
 	if inv.WithdrawalRequestID == "" {
 		return v, nil
 	}

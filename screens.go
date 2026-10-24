@@ -109,8 +109,14 @@ func contractRows(u URLs, l Labels, list []ContractResource) []ContractRow {
 		if c.EndsOn.IsZero() {
 			ends = l.T("screen.open_ended")
 		}
+		base := c.ShareBase
+		if !base.Valid() {
+			base = ShareOfNet
+		}
 		row := ContractRow{
 			ID: c.ID, Number: c.Number, Share: percentText(c.ShareBps), Products: products,
+			ShareBase: l.T("share_base." + string(base)), ShareBaseKey: string(base), ShowCosts: bool(c.ShowCosts),
+			Terms:  l.line("screen.share_terms_"+string(base), map[string]any{"share": percentText(c.ShareBps)}),
 			Status: l.T("status." + string(c.Status)), Starts: dayText(c.StartsOn), Ends: ends,
 			Period:  dayText(c.StartsOn) + " — " + ends,
 			Version: c.Version, BillingDay: c.BillingDay, Active: c.Status == ContractActive,
@@ -180,11 +186,14 @@ func invoiceRows(u URLs, l Labels, views []InvoiceView) []InvoiceRow {
 		inv := v.Invoice
 		row := InvoiceRow{
 			ID: inv.ID, Period: periodText(inv.PeriodStart, inv.PeriodEnd),
-			Gross: brl(inv.Gross), Fees: brl(inv.Fees), Costs: brl(inv.Costs), Net: brl(inv.Net),
-			Share: percentText(inv.ShareBps), Amount: brl(inv.Amount),
+			Gross: brl(inv.Gross), Share: percentText(inv.ShareBps), Amount: brl(inv.Amount),
 			Status: l.Status(inv.Status), StatusKey: string(inv.Status),
 			Withdrawable: v.Withdrawable(),
 			WithdrawURL:  u.Withdraw(inv.ID),
+			ShowCosts:    v.ShowCosts,
+		}
+		if v.ShowCosts {
+			row.Fees, row.Costs, row.Net = brl(inv.Fees), brl(inv.Costs), brl(inv.Net)
 		}
 		if w := v.Withdrawal; w != nil {
 			row.Withdrawal = l.T("withdrawal." + string(w.Status))
@@ -236,13 +245,17 @@ func statementRows(l Labels, st *Statement) []StatementRow {
 	rows := make([]StatementRow, 0, len(st.Lines))
 	for _, line := range st.Lines {
 		e := line.Entry
-		rows = append(rows, StatementRow{
-			ID: e.ID, Day: dayText(e.OccurredOn), Product: e.ProductID, Kind: l.Kind(e.Kind), Description: e.Description,
-			Gross: brl(e.Gross), Fee: brl(e.Fee), FeeDetail: e.FeeDetail, Cost: brl(line.Cost), Net: brl(line.Net),
-			Estimate:  st.Open[e.ID],
-			GrossSort: sortCents(e.Gross), FeeSort: sortCents(e.Fee), CostSort: sortCents(line.Cost), NetSort: sortCents(line.Net),
-			DaySortValue: string(e.OccurredOn),
-		})
+		row := StatementRow{
+			ID: e.ID, Day: dayText(e.OccurredOn), Product: e.ProductID, Kind: l.Kind(e.Kind), PublicRef: e.PublicReference(),
+			Gross: brl(e.Gross), GrossSort: sortCents(e.Gross), DaySortValue: string(e.OccurredOn),
+		}
+		if st.ShowCosts {
+			row.FeeDetail = e.FeeDetail
+			row.Fee, row.Cost, row.Net = brl(e.Fee), brl(line.Cost), brl(line.Net)
+			row.FeeSort, row.CostSort, row.NetSort = sortCents(e.Fee), sortCents(line.Cost), sortCents(line.Net)
+			row.Estimate = st.Open[e.ID]
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -262,6 +275,21 @@ func kindOptions(l Labels, withReversal bool) []components.SelectOption {
 	return out
 }
 
+// investorRevenueKinds are the kinds an investor whose contract hides the costs is
+// shown, in the order the filters list them: the ones that move the revenue.
+var investorRevenueKinds = []EntryKind{KindSale, KindRenewal, KindRefund, KindAdjustment, KindReversal}
+
+// RevenueKindOptions are the kinds of entry a filter offers an investor who
+// reads the revenue only: sales, renewals, refunds, adjustments and
+// reversals. Fees, expenses and taxes are not among them.
+func (s Screen) RevenueKindOptions() []components.SelectOption {
+	out := make([]components.SelectOption, 0, len(investorRevenueKinds))
+	for _, k := range investorRevenueKinds {
+		out = append(out, components.SelectOption{Value: string(k), Label: s.Labels.Kind(k)})
+	}
+	return out
+}
+
 // KindOptions are the kinds of entry a filter offers.
 func (s Screen) KindOptions() []components.SelectOption { return kindOptions(s.Labels, true) }
 
@@ -274,6 +302,15 @@ func (s Screen) RecurrenceOptions() []components.SelectOption {
 	out := make([]components.SelectOption, 0, 3)
 	for _, r := range []Recurrence{Monthly, Yearly, Once} {
 		out = append(out, components.SelectOption{Value: string(r), Label: s.Labels.T("recurrence." + string(r))})
+	}
+	return out
+}
+
+// ShareBaseOptions are what a contract's share can be taken of.
+func (s Screen) ShareBaseOptions() []components.SelectOption {
+	out := make([]components.SelectOption, 0, len(ShareBases))
+	for _, b := range ShareBases {
+		out = append(out, components.SelectOption{Value: string(b), Label: s.Labels.T("share_base." + string(b))})
 	}
 	return out
 }

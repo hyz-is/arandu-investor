@@ -48,6 +48,8 @@ func contractsTable(data InvestorData) components.DataTableProps {
 			{Text: c.Number, SortValue: c.Number + "-" + strconv.Itoa(1000+c.Version)},
 			{Text: "v" + strconv.Itoa(c.Version)},
 			{Text: c.Share},
+			{Text: c.ShareBase},
+			{Text: costsVisibility(data, c)},
 			{Text: c.Products},
 			{Text: strconv.Itoa(c.BillingDay)},
 			{Text: c.Period},
@@ -63,6 +65,8 @@ func contractsTable(data InvestorData) components.DataTableProps {
 			{Label: data.Labels.T("field.number"), Key: "number", Sortable: true},
 			{Label: data.Labels.T("field.version"), Key: "version"},
 			{Label: data.Labels.T("field.share"), Key: "share"},
+			{Label: data.Labels.T("field.share_base"), Key: "share_base"},
+			{Label: data.Labels.T("field.show_costs"), Key: "show_costs", Hideable: true},
 			{Label: data.Labels.T("field.products"), Key: "products", Hideable: true},
 			{Label: data.Labels.T("field.billing_day"), Key: "billing_day", Hideable: true},
 			{Label: data.Labels.T("field.period"), Key: "period", Hideable: true},
@@ -73,6 +77,14 @@ func contractsTable(data InvestorData) components.DataTableProps {
 		Rows:  rows,
 		Empty: components.EmptyProps{Title: data.Labels.T("screen.contracts_empty")},
 	}
+}
+
+// costsVisibility says whether a contract shows its costs to the investor.
+func costsVisibility(data InvestorData, c investor.ContractRow) string {
+	if c.ShowCosts {
+		return data.Labels.T("screen.costs_shown")
+	}
+	return data.Labels.T("screen.costs_hidden")
 }
 
 func invoicesTable(data InvestorData) components.DataTableProps {
@@ -179,6 +191,12 @@ func reportLinks(data InvestorData) []components.LinkProps {
 				{!! components.Field(components.FieldProps{Name: "starts_on", Label: .Labels.T("field.starts_on"), Type: "date", Required: true, Page: .Form()}) !!}
 				{!! components.Field(components.FieldProps{Name: "ends_on", Label: .Labels.T("field.ends_on"), Type: "date", Page: .Form()}) !!}
 			</div>
+			{!! components.Select(components.SelectProps{
+				Name: "share_base", Label: .Labels.T("field.share_base"), Options: .ShareBaseOptions(),
+				Placeholder: .Labels.T("control.choose"), Hint: .Labels.T("screen.share_base_hint"), Required: true, Page: .Form(),
+			}) !!}
+			<label class="flex items-center gap-2 text-sm"><input type="checkbox" class="input" name="show_costs" value="1"> {{ .Labels.T("field.show_costs") }}</label>
+			<p class="text-muted-foreground -mt-2 text-xs">{{ .Labels.T("screen.show_costs_hint") }}</p>
 			<label class="flex items-center gap-2 text-sm"><input type="checkbox" class="input" name="all_products" value="1" checked> {{ .Labels.T("field.all_products") }}</label>
 			{!! components.Field(components.FieldProps{Name: "products", Label: .Labels.T("field.products"), Hint: .Labels.T("screen.products_hint"), Page: .Form()}) !!}
 			<div class="grid gap-2">
@@ -203,6 +221,18 @@ func reportLinks(data InvestorData) []components.LinkProps {
 								{!! components.Field(components.FieldProps{Name: "starts_on", Label: .Labels.T("field.starts_on"), Type: "date", Required: true}) !!}
 								{!! components.Field(components.FieldProps{Name: "ends_on", Label: .Labels.T("field.ends_on"), Type: "date"}) !!}
 							</div>
+							{!! components.Select(components.SelectProps{
+								Name: "share_base", Label: .Labels.T("field.share_base"), Options: .ShareBaseOptions(),
+								Value: contract.ShareBaseKey, Hint: .Labels.T("screen.share_base_hint"), Required: true,
+							}) !!}
+							<label class="flex items-center gap-2 text-sm">
+								@if(contract.ShowCosts)
+									<input type="checkbox" class="input" name="show_costs" value="1" checked>
+								@else
+									<input type="checkbox" class="input" name="show_costs" value="1">
+								@endif
+								{{ .Labels.T("field.show_costs") }}
+							</label>
 							<label class="flex items-center gap-2 text-sm"><input type="checkbox" class="input" name="all_products" value="1" checked> {{ .Labels.T("field.all_products") }}</label>
 							{!! components.Field(components.FieldProps{Name: "products", Label: .Labels.T("field.products"), Hint: .Labels.T("screen.products_hint")}) !!}
 							<input class="input" type="file" name="file" accept="application/pdf" required aria-label="{{ .Labels.T("field.file") }}">

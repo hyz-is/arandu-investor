@@ -85,7 +85,7 @@ func (s *InvestorService) Close(ctx context.Context, actor security.Subject, con
 func (s *InvestorService) recordClosing(ctx context.Context, g security.Grant, actor security.Subject, invoice *Invoice) error {
 	return s.record(ctx, g, actor, EventPeriodClosed, "investor_invoice", invoice.ID, map[string]any{
 		"investor_id": invoice.InvestorID, "period_start": string(invoice.PeriodStart), "period_end": string(invoice.PeriodEnd),
-		"net": invoice.Net, "amount": invoice.Amount, "status": string(invoice.Status),
+		"net": invoice.Net, "share_base": string(invoice.ShareBase), "amount": invoice.Amount, "status": string(invoice.Status),
 	})
 }
 
@@ -230,7 +230,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 			Scope:  v.scopeOf(),
 		})
 	}
-	figures := ComputeFigures(gross, fees, AllocateCosts(scoped, revenue, contract), current.ShareBps)
+	figures := ComputeFiguresOn(current.ShareBase, gross, fees, AllocateCosts(scoped, revenue, contract), current.ShareBps)
 
 	invoice, err := Invoices(s.db).New()
 	if err != nil {
@@ -248,6 +248,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	invoice.Gross, invoice.Fees, invoice.Costs, invoice.Net = figures.Gross, figures.Fees, figures.Costs, figures.Net
 	invoice.CostRatioPPM = figures.CostRatioPPM
 	invoice.ShareBps = figures.ShareBps
+	invoice.ShareBase = figures.Base
 	invoice.Amount = figures.Amount
 	invoice.Status = InvoiceNothingDue
 	if figures.Amount > 0 {

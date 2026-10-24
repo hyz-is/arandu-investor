@@ -291,6 +291,12 @@ type ContractRow struct {
 	Active                                                    bool
 	StatementURL, ProjectionURL, FileURL                      string
 	CloseURL, AmendURL                                        string
+	// ShareBase is what the share is taken of, as the screen says it
+	// ("Faturamento bruto"), and ShareBaseKey its value ("gross"); Terms is
+	// the share and its base together ("15,00% do faturamento bruto").
+	// ShowCosts says the contract shows the costs to the investor.
+	ShareBase, ShareBaseKey, Terms string
+	ShowCosts                      bool
 }
 
 // InvoiceRow is one invoice as a screen shows it.
@@ -299,6 +305,9 @@ type InvoiceRow struct {
 	Status, StatusKey, Withdrawal, WithdrawalKey       string
 	Withdrawable                                       bool
 	WithdrawURL, ReceiptURL, RejectedReason            string
+	// ShowCosts says the row carries its fees, costs and net; a row of a
+	// contract that hides them leaves the three empty.
+	ShowCosts bool
 }
 
 // AccountOption is one payout account a withdrawal can be paid into: its
@@ -322,11 +331,19 @@ type DashboardPageData struct {
 	// ReportMonths and ReportYears are the reports offered: none before the
 	// investor's first contract started.
 	ReportMonths, ReportYears []ReportLink
+	// ShowCosts says some contract of the investor shows the costs, so the
+	// invoices are drawn with their fees, costs and net columns; false draws
+	// the revenue, the share and the amount only.
+	ShowCosts bool
 }
 
 // StatementRow is one line of a statement.
 type StatementRow struct {
-	ID, Day, Product, Kind, Description                 string
+	// PublicRef is the entry's public reference, what the investor reads in
+	// place of the description and the caller's own identifier, which can
+	// name a buyer. Description is left empty and kept for a published view
+	// that still reads it.
+	ID, Day, Product, Kind, Description, PublicRef      string
 	Gross, Fee, FeeDetail, Cost, Net                    string
 	Estimate                                            bool
 	GrossSort, FeeSort, CostSort, NetSort, DaySortValue string
@@ -341,6 +358,9 @@ type StatementPageData struct {
 	From, To, Kind, Product string
 	URL                     string
 	HasEstimates            bool
+	// ShowCosts says the statement carries the fees, the costs and the net.
+	// False draws the revenue lines and the gross only.
+	ShowCosts bool
 }
 
 // ProjectedCostRow is one declared cost in the open period.
@@ -354,6 +374,9 @@ type ProjectionPageData struct {
 	Costs                              []ProjectedCostRow
 	Gross, Fees, ProjectedCosts, Ratio string
 	EstimatedNet, EstimatedAmount      string
+	// ShowCosts says the projection carries the costs, the fees and the net.
+	// False draws the revenue so far and the estimated share only.
+	ShowCosts bool
 }
 
 // InvestorRow is one investor in the admin's registry.

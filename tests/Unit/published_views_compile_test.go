@@ -147,7 +147,8 @@ func main() {
 	contract := investor.ContractRow{ID: "c1", Number: "C-001", Share: "15,00%", Products: "Toda a aplicação", Status: "Ativo",
 		Starts: "01/10/2026", Ends: "em aberto", Period: "01/10/2026 — em aberto", Version: 1, BillingDay: 20, Active: true,
 		StatementURL: "/investidor/contracts/c1/statement", ProjectionURL: "/investidor/contracts/c1/projection",
-		FileURL: "/investidor/contracts/c1/file", CloseURL: "/investidor/admin/contracts/c1/closings", AmendURL: "/investidor/admin/contracts/c1/amendments"}
+		FileURL: "/investidor/contracts/c1/file", CloseURL: "/investidor/admin/contracts/c1/closings", AmendURL: "/investidor/admin/contracts/c1/amendments",
+		ShareBase: "Faturamento bruto", ShareBaseKey: "gross", Terms: "15,00% do faturamento bruto"}
 	invoice := investor.InvoiceRow{ID: "i1", Period: "20/09/2026 a 19/10/2026", Gross: "R$ 1.000,00", Fees: "R$ 40,00",
 		Costs: "R$ 100,00", Net: "R$ 860,00", Share: "15,00%", Amount: "R$ 129,00", Status: "Disponível", StatusKey: "available",
 		Withdrawable: true, WithdrawURL: "/investidor/invoices/i1/withdrawal", Withdrawal: "Pago", WithdrawalKey: "paid",
@@ -172,12 +173,14 @@ func main() {
 		{investor.ViewStatement, investor.StatementPageData{Screen: sc, Contract: contract,
 			Rows: []investor.StatementRow{{ID: "e1", Day: "05/10/2026", Product: "loccrm", Kind: "Venda", Description: "Plano",
 				Gross: "R$ 199,00", Fee: "R$ 7,98", Cost: "R$ 19,90", Net: "R$ 171,12", Estimate: true}},
-			Gross: "R$ 199,00", Fees: "R$ 7,98", Costs: "R$ 19,90", Net: "R$ 171,12", URL: contract.StatementURL, HasEstimates: true},
+			Gross: "R$ 199,00", Fees: "R$ 7,98", Costs: "R$ 19,90", Net: "R$ 171,12", URL: contract.StatementURL, HasEstimates: true, ShowCosts: true},
 			[]string{"Extrato", "R$ 171,12", "loccrm", "custo estimado", "Buscar em Extrato", "Buscar…"}},
+
 		{investor.ViewProjection, investor.ProjectionPageData{Screen: sc, Contract: contract, PeriodStart: "20/10/2026", PeriodEnd: "19/11/2026",
 			Costs: []investor.ProjectedCostRow{{Name: "Servidor GPU", Category: "Infra", Recurrence: "Mensal", Scope: "Toda a aplicação", Amount: "R$ 600,00"}},
-			Gross: "R$ 0,00", Fees: "R$ 0,00", ProjectedCosts: "R$ 600,00", Ratio: "0,00%", EstimatedNet: "R$ 0,00", EstimatedAmount: "R$ 0,00"},
+			Gross: "R$ 0,00", Fees: "R$ 0,00", ProjectedCosts: "R$ 600,00", Ratio: "0,00%", EstimatedNet: "R$ 0,00", EstimatedAmount: "R$ 0,00", ShowCosts: true},
 			[]string{"Projeção do período", "Servidor GPU", "20/10/2026"}},
+
 		{investor.ViewAdminInvestors, investor.AdminInvestorsPageData{Screen: sc, Rows: []investor.InvestorRow{investorRow},
 			StoreURL: "/investidor/admin/investors", NextURL: "/investidor/admin/investors?cursor=v1", Next: "v1"},
 			[]string{"Ana Souza", "Novo investidor", "/investidor/admin/entries", "cursor=v1"}},
@@ -207,7 +210,45 @@ func main() {
 			[]string{"Saques dos investidores", "/investidor/admin/withdrawals/w1/processing", "/investidor/admin/withdrawals/w2/payment", "end_to_end_id",
 				"Marcar como pago", "multipart/form-data", "/investidor/admin/withdrawals/w1/rejection"}},
 	}
+	// The screens of a contract that hides the costs: what they say, and
+	// what they must never say.
+	revenueOnly := []struct {
+		name         string
+		data         any
+		want, absent []string
+	}{
+		{investor.ViewStatement, investor.StatementPageData{Screen: sc, Contract: contract,
+			Rows: []investor.StatementRow{{ID: "e1", Day: "05/10/2026", Product: "loccrm", Kind: "Venda", PublicRef: "3F2A-9C01-B7E4", Gross: "R$ 199,00"}},
+			Gross: "R$ 199,00", URL: contract.StatementURL},
+			[]string{"Extrato", "R$ 199,00", "3F2A-9C01-B7E4", "Faturamento", "15,00% do faturamento bruto"},
+			[]string{"Custos", "Tarifa", "Líquido"}},
+		{investor.ViewProjection, investor.ProjectionPageData{Screen: sc, Contract: contract, PeriodStart: "20/10/2026", PeriodEnd: "19/11/2026",
+			Gross: "R$ 1.000,00", EstimatedAmount: "R$ 150,00"},
+			[]string{"Projeção do período", "Faturamento até agora", "R$ 150,00"},
+			[]string{"Servidor GPU", "Custos previstos", "Líquido estimado"}},
+	}
 	failed := false
+	for _, p := range revenueOnly {
+		rec := httptest.NewRecorder()
+		if err := view.NewRenderer().Render(context.Background(), rec, 200, p.name, p.data); err != nil {
+			fmt.Printf("%s: %v\n", p.name, err)
+			failed = true
+			continue
+		}
+		body := rec.Body.String()
+		for _, want := range p.want {
+			if !strings.Contains(body, want) {
+				fmt.Printf("%s (costs hidden): the page does not say %q\n", p.name, want)
+				failed = true
+			}
+		}
+		for _, absent := range p.absent {
+			if strings.Contains(body, absent) {
+				fmt.Printf("%s (costs hidden): the page says %q, which it must not\n", p.name, absent)
+				failed = true
+			}
+		}
+	}
 	for _, p := range pages {
 		rec := httptest.NewRecorder()
 		if err := view.NewRenderer().Render(context.Background(), rec, 200, p.name, p.data); err != nil {

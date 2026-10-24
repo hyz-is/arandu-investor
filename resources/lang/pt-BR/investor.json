@@ -88,7 +88,11 @@
         "holder_name": "Titular",
         "holder_document": "Documento do titular",
         "request_id": "Pedido de saque",
-        "receipt_name": "Nome do arquivo do comprovante"
+        "receipt_name": "Nome do arquivo do comprovante",
+        "share_base": "Base da participação",
+        "show_costs": "Investidor vê os custos",
+        "public_ref": "Referência",
+        "revenue": "Faturamento"
     },
     "screen": {
         "dashboard_title": "Painel do investidor",
@@ -160,7 +164,17 @@
         "pending_title": "Pedidos a pagar",
         "pending_empty": "Nenhum pedido esperando pagamento.",
         "open_ended": "em aberto",
-        "reports_empty": "Os relatórios começam a partir do primeiro contrato."
+        "reports_empty": "Os relatórios começam a partir do primeiro contrato.",
+        "share_terms_gross": ":share do faturamento bruto",
+        "share_terms_net": ":share do resultado líquido",
+        "statement_revenue_lead": "Cada lançamento de faturamento do contrato, com a referência pública.",
+        "projection_revenue_lead": "O faturamento do período em aberto até agora e a parte que ele dá.",
+        "revenue_so_far": "Faturamento até agora",
+        "estimate_revenue_note": "A parte é uma estimativa até o fechamento; o valor final vem na fatura.",
+        "costs_shown": "Custos visíveis",
+        "costs_hidden": "Custos ocultos",
+        "share_base_hint": "Bruto ignora tarifas e custos; líquido calcula a parte depois deles. Trocar depois exige aditivo.",
+        "show_costs_hint": "Desmarcado, o investidor vê só o faturamento e a parte dele. O admin sempre vê tudo."
     },
     "control": {
         "search_label": "Buscar em :label",
@@ -189,7 +203,8 @@
         "view_receipt": "Ver comprovante",
         "request_withdrawal": "Solicitar saque",
         "add_pix": "Cadastrar chave PIX",
-        "add_bank": "Cadastrar conta bancária"
+        "add_bank": "Cadastrar conta bancária",
+        "choose": "Escolha"
     },
     "kind": {
         "sale": "Venda",
@@ -326,7 +341,8 @@
         "account_required": "Escolha a conta que vai receber o pagamento.",
         "books_sort": "Não é possível ordenar os lançamentos por esta coluna.",
         "reason_required": "Informe o motivo, com até :max caracteres.",
-        "account_details": "Descreva a conta: chave PIX, conta bancária ou endereço."
+        "account_details": "Descreva a conta: chave PIX, conta bancária ou endereço.",
+        "share_base": "Escolha faturamento bruto ou resultado líquido."
     },
     "report": {
         "summary_sheet": "Resumo",
@@ -365,5 +381,9 @@
         "10": "outubro",
         "11": "novembro",
         "12": "dezembro"
+    },
+    "share_base": {
+        "gross": "Faturamento bruto",
+        "net": "Resultado líquido"
     }
 }

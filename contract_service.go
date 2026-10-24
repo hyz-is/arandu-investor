@@ -35,11 +35,17 @@ var contractTypes = map[string]string{
 // amendment. The file comes beside it, as a reader, so the bytes never pass
 // through a struct a log might print.
 type ContractRequest struct {
-	Number      string
-	SignedOn    string
-	StartsOn    string
-	EndsOn      string
-	ShareBps    int64
+	Number   string
+	SignedOn string
+	StartsOn string
+	EndsOn   string
+	ShareBps int64
+	// ShareBase is what the share is taken of, ShareOfGross or ShareOfNet.
+	// Required: which one is the admin's decision, written on the contract.
+	ShareBase ShareBase
+	// ShowCosts lets the investor read the fees, the costs and the net. Left
+	// false, the investor reads the revenue and their share only.
+	ShowCosts   bool
 	BillingDay  int
 	AllProducts bool
 	Products    []string
@@ -68,6 +74,9 @@ func (r ContractRequest) Validate() validation.Errors {
 	}
 	if r.ShareBps <= 0 || r.ShareBps > 10000 {
 		e.Add("share_bps", message("share_range"))
+	}
+	if !r.ShareBase.Valid() {
+		e.Add("share_base", message("share_base"))
 	}
 	// Up to the 28th, so every month has the day: a contract that closed on the
 	// 31st would have no closing day in February.
@@ -151,7 +160,7 @@ func (s *InvestorService) CreateContract(ctx context.Context, actor security.Sub
 	if err != nil {
 		return nil, err
 	}
-	if err := s.record(ctx, g, actor, EventContractCreated, "investor_contract", contract.ID, map[string]any{"investor_id": owner.ID, "number": contract.Number, "share_bps": contract.ShareBps}); err != nil {
+	if err := s.record(ctx, g, actor, EventContractCreated, "investor_contract", contract.ID, map[string]any{"investor_id": owner.ID, "number": contract.Number, "share_bps": contract.ShareBps, "share_base": string(contract.ShareBase), "show_costs": bool(contract.ShowCosts)}); err != nil {
 		return nil, err
 	}
 	return contract, nil
@@ -200,7 +209,7 @@ func (s *InvestorService) AmendContract(ctx context.Context, actor security.Subj
 	if err != nil {
 		return nil, err
 	}
-	if err := s.record(ctx, g, actor, EventContractAmended, "investor_contract", contract.ID, map[string]any{"investor_id": owner.ID, "supersedes": current.ID, "version": contract.Version, "share_bps": contract.ShareBps}); err != nil {
+	if err := s.record(ctx, g, actor, EventContractAmended, "investor_contract", contract.ID, map[string]any{"investor_id": owner.ID, "supersedes": current.ID, "version": contract.Version, "share_bps": contract.ShareBps, "share_base": string(contract.ShareBase), "show_costs": bool(contract.ShowCosts)}); err != nil {
 		return nil, err
 	}
 	return contract, nil
@@ -249,6 +258,8 @@ func (s *InvestorService) writeContract(ctx context.Context, actor security.Subj
 	record.RootID = rootID
 	record.SignedOn, record.StartsOn, record.EndsOn = signed, starts, ends
 	record.ShareBps = in.ShareBps
+	record.ShareBase = in.ShareBase
+	record.ShowCosts = Flag(in.ShowCosts)
 	record.BillingDay = in.BillingDay
 	record.AllProducts = Flag(in.AllProducts)
 	record.Status = ContractActive

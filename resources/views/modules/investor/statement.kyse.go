@@ -15,44 +15,63 @@ type StatementData = investor.StatementPageData
 func statementTable(data StatementData) components.DataTableProps {
 	rows := make([]components.TableRow, 0, len(data.Rows))
 	for _, r := range data.Rows {
-		cost := r.Cost
-		if r.Estimate {
-			cost += " *"
-		}
-		description := r.Description
-		if r.FeeDetail != "" {
-			description += " (" + r.FeeDetail + ")"
-		}
-		rows = append(rows, components.TableRow{Key: r.ID, Cells: []components.TableCell{
+		cells := []components.TableCell{
 			{Text: r.Day, SortValue: r.DaySortValue},
 			{Text: r.Kind},
 			{Text: r.Product},
-			{Text: description},
+			{Text: r.PublicRef},
 			{Text: r.Gross, SortValue: r.GrossSort},
-			{Text: r.Fee, SortValue: r.FeeSort},
-			{Text: cost, SortValue: r.CostSort},
-			{Text: r.Net, SortValue: r.NetSort},
-		}})
+		}
+		if data.ShowCosts {
+			cost := r.Cost
+			if r.Estimate {
+				cost += " *"
+			}
+			fee := r.Fee
+			if r.FeeDetail != "" {
+				fee += " (" + r.FeeDetail + ")"
+			}
+			cells = append(cells,
+				components.TableCell{Text: fee, SortValue: r.FeeSort},
+				components.TableCell{Text: cost, SortValue: r.CostSort},
+				components.TableCell{Text: r.Net, SortValue: r.NetSort})
+		}
+		rows = append(rows, components.TableRow{Key: r.ID, Cells: cells})
+	}
+	columns := []components.TableColumn{
+		{Label: data.Labels.T("field.occurred_on"), Key: "day", Sortable: true},
+		{Label: data.Labels.T("field.kind"), Key: "kind", Sortable: true},
+		{Label: data.Labels.T("field.product"), Key: "product", Sortable: true, Hideable: true},
+		{Label: data.Labels.T("field.public_ref"), Key: "ref", Hideable: true},
+		{Label: data.Labels.T("field.gross"), Key: "gross", Sortable: true, Align: "end"},
+	}
+	lead := data.Labels.T("screen.statement_revenue_lead")
+	if data.ShowCosts {
+		lead = data.Labels.T("screen.statement_lead")
+		columns = append(columns,
+			components.TableColumn{Label: data.Labels.T("field.fee"), Key: "fee", Sortable: true, Hideable: true, Align: "end"},
+			components.TableColumn{Label: data.Labels.T("field.cost_share"), Key: "cost", Sortable: true, Hideable: true, Align: "end"},
+			components.TableColumn{Label: data.Labels.T("field.line_net"), Key: "net", Sortable: true, Align: "end"})
 	}
 	return components.DataTableProps{
 		ID: "investor-statement", Label: data.Labels.T("screen.statement_title"), URL: data.URL,
-		Caption: data.Labels.T("screen.statement_lead"), ColumnsLabel: data.Labels.T("control.columns"),
+		Caption: lead, ColumnsLabel: data.Labels.T("control.columns"),
 		Lines: data.TableLines(), Complete: true, PageSize: 50, PageSizes: []int{25, 50, 100, 500},
 		SearchName: "q", SearchPlaceholder: data.Labels.T("control.search_placeholder"),
 		SearchLabel: data.SearchLabel(data.Labels.T("screen.statement_title")),
-		Columns: []components.TableColumn{
-			{Label: data.Labels.T("field.occurred_on"), Key: "day", Sortable: true},
-			{Label: data.Labels.T("field.kind"), Key: "kind", Sortable: true},
-			{Label: data.Labels.T("field.product"), Key: "product", Sortable: true, Hideable: true},
-			{Label: data.Labels.T("field.description"), Key: "description", Hideable: true},
-			{Label: data.Labels.T("field.gross"), Key: "gross", Sortable: true, Align: "right"},
-			{Label: data.Labels.T("field.fee"), Key: "fee", Sortable: true, Hideable: true, Align: "right"},
-			{Label: data.Labels.T("field.cost_share"), Key: "cost", Sortable: true, Hideable: true, Align: "right"},
-			{Label: data.Labels.T("field.line_net"), Key: "net", Sortable: true, Align: "right"},
-		},
-		Rows:  rows,
-		Empty: components.EmptyProps{Title: data.Labels.T("screen.statement_empty")},
+		Columns: columns,
+		Rows:    rows,
+		Empty:   components.EmptyProps{Title: data.Labels.T("screen.statement_empty")},
 	}
+}
+
+// statementKinds are the kinds the filter offers: the ones that bring
+// revenue in when the costs are hidden, every kind otherwise.
+func statementKinds(data StatementData) []components.SelectOption {
+	if data.ShowCosts {
+		return data.KindOptions()
+	}
+	return data.RevenueKindOptions()
 }
 @endgo
 
@@ -62,9 +81,13 @@ func statementTable(data StatementData) components.DataTableProps {
 <section class="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
 	<header class="flex flex-wrap items-start justify-between gap-4">
 		<div>
-			<p class="text-muted-foreground text-xs font-medium uppercase tracking-wide">{{ .Labels.T("noun.contract") }} {{ .Contract.Number }} · v{{ .Contract.Version }} · {{ .Contract.Share }}</p>
+			<p class="text-muted-foreground text-xs font-medium uppercase tracking-wide">{{ .Labels.T("noun.contract") }} {{ .Contract.Number }} · v{{ .Contract.Version }} · {{ .Contract.Terms }}</p>
 			<h1 class="mt-1 text-2xl font-semibold tracking-tight">{{ .Labels.T("screen.statement_title") }}</h1>
-			<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.statement_lead") }}</p>
+			@if(.ShowCosts)
+				<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.statement_lead") }}</p>
+			@else
+				<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.statement_revenue_lead") }}</p>
+			@endif
 		</div>
 		<nav class="flex gap-2">
 			<a class="btn" data-variant="outline" data-size="sm" href="{{ .Contract.ProjectionURL }}">{{ .Labels.T("control.projection") }}</a>
@@ -79,7 +102,7 @@ func statementTable(data StatementData) components.DataTableProps {
 		{!! components.Field(components.FieldProps{Name: "to", Label: .Labels.T("field.to"), Type: "date", Value: .To}) !!}
 		{!! components.Select(components.SelectProps{
 			Name: "kind", Label: .Labels.T("field.kind"), Value: .Kind,
-			Options: .KindOptions(), Placeholder: .Labels.T("control.all"),
+			Options: statementKinds(.), Placeholder: .Labels.T("control.all"),
 		}) !!}
 		{!! components.Field(components.FieldProps{Name: "product", Label: .Labels.T("field.product"), Value: .Product}) !!}
 		<div class="sm:col-span-2 lg:col-span-1">
@@ -87,12 +110,19 @@ func statementTable(data StatementData) components.DataTableProps {
 		</div>
 	</form>
 
-	<dl class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.gross") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Gross }}</dd></div>
-		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.fees") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Fees }}</dd></div>
-		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.costs") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Costs }}</dd></div>
-		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.net") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Net }}</dd></div>
-	</dl>
+	@if(.ShowCosts)
+		<dl class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.gross") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Gross }}</dd></div>
+			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.fees") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Fees }}</dd></div>
+			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.costs") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Costs }}</dd></div>
+			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.net") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Net }}</dd></div>
+		</dl>
+	@else
+		<dl class="mt-6 grid gap-3 sm:grid-cols-2">
+			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.revenue") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Gross }}</dd></div>
+			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.share") }}</dt><dd class="mt-1 text-lg font-semibold">{{ .Contract.Terms }}</dd></div>
+		</dl>
+	@endif
 
 	<div class="mt-6">{!! components.DataTable(statementTable(.)) !!}</div>
 

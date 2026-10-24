@@ -129,6 +129,11 @@ type Config struct {
 	// more.
 	Chrome func(ctx *fhttp.Context, req ChromeRequest) (any, error)
 
+	// Now is the clock: every timestamp a row carries and the day the open
+	// period and today's screens are counted from are read from it. Nil means
+	// time.Now. A test holds it still; an application leaves it nil.
+	Now func() time.Time
+
 	// Activity is arandu-activitylog's logger, the application's one instance
 	// (activityModule.Logger()). Every act that changes something -- an
 	// investor, a contract, an entry, a cost, a closing, a payout account, a

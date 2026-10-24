@@ -23,6 +23,7 @@ func entryFields(e Entry) map[string]any {
 		"source":       string(e.Source),
 		"external_ref": e.ExternalRef,
 		"reverses_id":  e.ReversesID,
+		"public_ref":   e.PublicReference(),
 	}
 }
 
@@ -31,23 +32,43 @@ type entryResource struct{ e Entry }
 func (r entryResource) ToArray() map[string]any { return entryFields(r.e) }
 func (r entryResource) With() map[string]any    { return nil }
 
+// revenueFields are the fields of an entry an investor reads when the costs
+// are hidden from them -- and the fields every investor reads in place of the
+// description and the caller's identifier, which can name a buyer.
+func revenueFields(e Entry) map[string]any {
+	return map[string]any{
+		"public_ref":  e.PublicReference(),
+		"product_id":  e.ProductID,
+		"kind":        string(e.Kind),
+		"occurred_on": string(e.OccurredOn),
+		"gross":       e.Gross,
+	}
+}
+
 type statementResource struct{ s *Statement }
 
 func (r statementResource) ToArray() map[string]any {
 	lines := make([]map[string]any, 0, len(r.s.Lines))
 	for _, l := range r.s.Lines {
-		row := entryFields(l.Entry)
-		row["cost"] = l.Cost
-		row["line_net"] = l.Net
-		row["estimate"] = r.s.Open[l.Entry.ID]
+		// The statement is the investor's: the buyer's description and the
+		// caller's identifier are never in it, whoever asks.
+		row := revenueFields(l.Entry)
+		if r.s.ShowCosts {
+			row["fee"], row["fee_detail"], row["net"] = l.Entry.Fee, l.Entry.FeeDetail, l.Entry.Net
+			row["cost"], row["line_net"], row["estimate"] = l.Cost, l.Net, r.s.Open[l.Entry.ID]
+		}
 		lines = append(lines, row)
+	}
+	totals := map[string]any{"gross": r.s.Gross}
+	if r.s.ShowCosts {
+		totals["fees"], totals["costs"], totals["net"] = r.s.Fees, r.s.Costs, r.s.Net
 	}
 	return map[string]any{
 		"contract_id": r.s.Contract.ID,
+		"share_base":  string(r.s.Contract.ShareBase),
+		"show_costs":  r.s.ShowCosts,
 		"lines":       lines,
-		"totals": map[string]any{
-			"gross": r.s.Gross, "fees": r.s.Fees, "costs": r.s.Costs, "net": r.s.Net,
-		},
+		"totals":      totals,
 	}
 }
 func (r statementResource) With() map[string]any { return nil }
@@ -55,6 +76,17 @@ func (r statementResource) With() map[string]any { return nil }
 type projectionResource struct{ p *Projection }
 
 func (r projectionResource) ToArray() map[string]any {
+	if !r.p.ShowCosts {
+		return map[string]any{
+			"contract_id":      r.p.Contract.ID,
+			"period_start":     string(r.p.PeriodStart),
+			"period_end":       string(r.p.PeriodEnd),
+			"share_base":       string(r.p.Contract.ShareBase),
+			"show_costs":       false,
+			"gross":            r.p.Gross,
+			"estimated_amount": r.p.EstimatedAmount,
+		}
+	}
 	costs := make([]map[string]any, 0, len(r.p.Costs))
 	for _, c := range r.p.Costs {
 		products := c.Products
@@ -69,6 +101,8 @@ func (r projectionResource) ToArray() map[string]any {
 	}
 	return map[string]any{
 		"contract_id":              r.p.Contract.ID,
+		"share_base":               string(r.p.Contract.ShareBase),
+		"show_costs":               true,
 		"period_start":             string(r.p.PeriodStart),
 		"period_end":               string(r.p.PeriodEnd),
 		"costs":                    costs,
@@ -115,6 +149,7 @@ func invoiceFields(i *Invoice) map[string]any {
 		"net":            i.Net,
 		"cost_ratio_ppm": i.CostRatioPPM,
 		"share_bps":      i.ShareBps,
+		"share_base":     string(i.ShareBase),
 		"amount":         i.Amount,
 		"status":         string(i.Status),
 		"closed_at":      i.ClosedAt.UTC().Format(time.RFC3339),
@@ -158,6 +193,13 @@ func (r invoiceViewsResource) ToArray() map[string]any {
 	for _, v := range r {
 		inv := v.Invoice
 		row := invoiceFields(&inv)
+		if !v.ShowCosts {
+			delete(row, "fees")
+			delete(row, "costs")
+			delete(row, "net")
+			delete(row, "cost_ratio_ppm")
+		}
+		row["show_costs"] = v.ShowCosts
 		row["withdrawable"] = v.Withdrawable()
 		row["withdrawal"] = nil
 		if w := v.Withdrawal; w != nil {
