@@ -142,8 +142,12 @@ Opening an action means writing the rule that opens it, in the package's
 ```
 
 What is not written there stays closed, including every action added later.
-There are six actions — `InvestorsManage`, `EntriesManage`, `CostsManage`,
-`DashboardView`, `ContractView`, `ReportsView` — and opening one opens exactly one.
+There are twelve actions — `InvestorsManage`, `EntriesManage`, `CostsManage`,
+`DashboardView`, `ContractView`, `ReportsView`, `PayoutMethodsManage`,
+`PayoutMethodsView`, `PayoutAccountsManage`, `WithdrawalsOperate`,
+`EntriesIngest`, `IntegrationsManage` — beside `AdminAction`, and opening one
+opens exactly one. `WithdrawalsOperate` needs arandu-wallet's operator too;
+`EntriesIngest` is only ever an integration's machine subject.
 
 **Do not open it from the application.** There is no hook, no override and no
 config flag for the policy, and adding one would be a second place where
