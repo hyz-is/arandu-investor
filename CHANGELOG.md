@@ -113,6 +113,26 @@ a release is corrected by another release and never by moving a tag.
   writes none), `20261024_0013_create_investor_withdrawals` and
   `20261024_0014_add_investor_entry_listing_indexes`.
 
+- The internal API of entries, on hesape's webhook module rather than a
+  handler of its own: `Module.Receivers` answers two receivers the
+  application puts in `webhook.Config.Receivers` -- `investor-entries`
+  (POST a batch of up to `MaxIngestBatch` entries) and
+  `investor-reconciliation` (GET `?since=&cursor=`, paged by keyset) --
+  mounted under `Prefix` + `Paths.Ingest` + `/{integration}`, signed in the
+  Arandu dialect, the tenant the one whose integration's secret checked, an
+  unknown integration and a bad signature both 401. `RecordEntries`
+  (`IngestResult`: `recorded`, `duplicate` or `rejected` with the errors by
+  field, and `NextPeriod` for an entry dated in a closed period) and
+  `Reconcile` (`ReconciliationPage`) run as `IngestSubject`, the only subject
+  `EntriesIngest` is opened for. `Module.UseCalls` hands the module the
+  webhook `CallService`.
+- Integrations: `Integration` and the Global `IntegrationRoute`,
+  `CreateIntegration` and `RotateIntegrationSecret` (the secret shown once,
+  sealed at rest with a key derived from `Config.Key`, the previous one
+  signing for `SecretOverlap`), `DisableIntegration`, `Integrations`,
+  `IntegrationCalls` and `ReprocessCall`; the admin's integrations screen.
+- The migration `20261024_0015_create_investor_integrations`.
+
 ### Changed
 
 - Requires Framework v0.63.0, Hesape v0.84.0, Kyse v0.42.1 and arandu-wallet

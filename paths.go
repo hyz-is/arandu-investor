@@ -295,5 +295,10 @@ func routeTable(c Config) []route {
 		{post, u.PublishMethod(id), "investor.admin.payout_methods.publish", true},
 		{post, u.MethodActivation(id), "investor.admin.payout_methods.activate", true},
 		{del, u.MethodActivation(id), "investor.admin.payout_methods.deactivate", true},
+		{get, u.Integrations(), "investor.admin.integrations.index", true},
+		{post, u.Integrations(), "investor.admin.integrations.store", true},
+		{post, u.IntegrationSecret(id), "investor.admin.integrations.rotate", true},
+		{del, u.Integration(id), "investor.admin.integrations.destroy", true},
+		{post, u.ReprocessCall(id, "{call}"), "investor.admin.integrations.reprocess", true},
 	}
 }

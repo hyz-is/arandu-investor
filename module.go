@@ -39,6 +39,7 @@ import (
 	"github.com/arandu-io/hesape/database/migrations"
 	"github.com/arandu-io/hesape/database/schema"
 	hview "github.com/arandu-io/hesape/view"
+	"github.com/arandu-io/hesape/webhook"
 	"github.com/arandu-io/kyse/components"
 	wallet "github.com/hyz-is/arandu-wallet"
 )
@@ -95,6 +96,13 @@ func New(cfg Config, db *data.DB, sessions *security.SessionStore) (*Module, err
 	svc.wallets = cfg.Wallet
 	svc.payer = cfg.Payer
 	svc.activity = cfg.Activity
+	if len(cfg.Key) > 0 {
+		seal, err := newSealer(cfg.Key)
+		if err != nil {
+			return nil, err
+		}
+		svc.sealer = seal
+	}
 	if cfg.Now != nil {
 		now := cfg.Now
 		svc.now = func() time.Time { return now().UTC() }
@@ -109,6 +117,19 @@ func New(cfg Config, db *data.DB, sessions *security.SessionStore) (*Module, err
 	svc.labels = func(ctx context.Context) Labels { return m.Labels(m.locale(ctx)) }
 	return m, nil
 }
+
+// UseCalls hands the module hesape's webhook CallService, where the internal
+// API's calls are stored, so the integrations screen lists them and
+// processes a failed one again. It is the one piece of wiring after New,
+// because the webhook module is built from the receivers this module
+// answers:
+//
+//	webhooks, err := webhook.New(webhook.Config{Key: appKey, Receivers: investorModule.Receivers()}, db, guard)
+//	investorModule.UseCalls(webhooks.CallService())
+//
+// Without it the screen says the calls are not wired and the receivers
+// still take calls.
+func (m *Module) UseCalls(calls *webhook.CallService) { m.svc.calls = calls }
 
 // Service is the use cases, for an application that calls them from its own
 // code: the events endpoint it owns, a job, a command. Every method asks the
@@ -233,6 +254,11 @@ func (m *Module) handlers() map[string]func(*fhttp.Context) error {
 		"investor.admin.payout_methods.publish":        m.publishMethod,
 		"investor.admin.payout_methods.activate":       m.activateMethod,
 		"investor.admin.payout_methods.deactivate":     m.deactivateMethod,
+		"investor.admin.integrations.index":            m.integrations,
+		"investor.admin.integrations.store":            m.storeIntegration,
+		"investor.admin.integrations.rotate":           m.rotateIntegration,
+		"investor.admin.integrations.destroy":          m.disableIntegration,
+		"investor.admin.integrations.reprocess":        m.reprocessCall,
 	}
 }
 
@@ -1438,7 +1464,7 @@ func (m *Module) Migrations() []foundation.Migration {
 		createInvoices{}, createInvoiceEntries{},
 		addContractShareBase{}, addEntryPublicRef{},
 		createPayoutMethods{}, seedPayoutMethods{labels: m.Labels(m.cfg.Locale)},
-		createWithdrawalRecords{}, addEntryListingIndexes{},
+		createWithdrawalRecords{}, addEntryListingIndexes{}, createIntegrations{},
 	}
 }
 
@@ -1453,6 +1479,7 @@ const (
 	migrationSeedPayoutMethods = "20261024_0012_seed_investor_payout_methods"
 	migrationWithdrawalRecords = "20261024_0013_create_investor_withdrawals"
 	migrationEntryIndexes      = "20261024_0014_add_investor_entry_listing_indexes"
+	migrationIntegrations      = "20261024_0015_create_investor_integrations"
 )
 
 // The migration is reversible, and the assertion is here rather than discovered
@@ -2366,4 +2393,117 @@ func (m *Module) deactivateMethod(ctx *fhttp.Context) error {
 		return err
 	}
 	return m.backToMethod(ctx, ctx.Param("id"), "flash.method_deactivated")
+}
+
+// integrationsPage draws the admin's integrations, with the secret just made
+// when there is one.
+func (m *Module) integrationsPage(ctx *fhttp.Context, who security.Subject, list []*Integration, secret, secretFor string) error {
+	calls, err := m.svc.IntegrationCalls(ctx.Ctx(), who, 25)
+	if err != nil {
+		return err
+	}
+	if ctx.WantsJSON() {
+		items := make([]map[string]any, 0, len(list))
+		for _, i := range list {
+			items = append(items, map[string]any{"id": i.ID, "name": i.Name, "status": string(i.Status), "endpoint": m.URLs().Ingest() + "/" + i.ID})
+		}
+		out := fieldsResource{"items": items}
+		if secret != "" {
+			out["secret"] = secret
+		}
+		return ctx.JSON(stdhttp.StatusOK, out)
+	}
+	sc, err := m.screen(ctx, who, "screen.integrations_title", true)
+	if err != nil {
+		return err
+	}
+	u := m.URLs()
+	rows := make([]IntegrationRow, 0, len(list))
+	for _, i := range list {
+		rows = append(rows, IntegrationRow{
+			ID: i.ID, Name: i.Name, Status: sc.Labels.T("integration_status." + string(i.Status)), StatusKey: string(i.Status),
+			Created: i.CreatedAt.In(m.cfg.Location).Format("02/01/2006 15:04"), Endpoint: u.Ingest() + "/" + i.ID,
+			Active: i.IsActive(), RotateURL: u.IntegrationSecret(i.ID), DisableURL: u.Integration(i.ID),
+		})
+	}
+	callRows := make([]CallRow, 0, len(calls))
+	for _, c := range calls {
+		callRows = append(callRows, CallRow{
+			ID: c.Call.ID, Integration: c.Integration.Name, Receiver: c.Call.Name,
+			Status: sc.Labels.T("call_status." + string(c.Call.Status)), StatusKey: string(c.Call.Status),
+			At: c.Call.CreatedAt.In(m.cfg.Location).Format("02/01/2006 15:04:05"), Exception: c.Call.Exception, Attempts: c.Call.Attempts,
+			Failed: c.Call.Status == webhook.CallFailed, ReprocessURL: u.ReprocessCall(c.Integration.ID, c.Call.ID),
+		})
+	}
+	return ctx.View(ViewAdminIntegrations, AdminIntegrationsPageData{
+		Screen: sc, Rows: rows, Secret: secret, SecretFor: secretFor, Calls: callRows,
+		CallsWired: m.svc.calls != nil, KeyWired: m.svc.sealer != nil, StoreURL: u.Integrations(),
+	})
+}
+
+// integrations is the admin's integrations of the internal API.
+func (m *Module) integrations(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	list, err := m.svc.Integrations(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	return m.integrationsPage(ctx, who, list, "", "")
+}
+
+// storeIntegration makes an integration and answers its secret, this once,
+// on the page itself: a secret never travels in a redirect or a flash.
+func (m *Module) storeIntegration(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	record, secret, err := m.svc.CreateIntegration(ctx.Ctx(), who, IntegrationRequest{Name: ctx.Input("name")})
+	if err != nil {
+		return err
+	}
+	ctx.Response.Header().Set("Cache-Control", "no-store")
+	list, err := m.svc.Integrations(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	return m.integrationsPage(ctx, who, list, secret, record.Name)
+}
+
+// rotateIntegration gives an integration a new secret, answered this once.
+func (m *Module) rotateIntegration(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	record, secret, err := m.svc.RotateIntegrationSecret(ctx.Ctx(), who, ctx.Param("id"))
+	if err != nil {
+		return err
+	}
+	ctx.Response.Header().Set("Cache-Control", "no-store")
+	list, err := m.svc.Integrations(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	return m.integrationsPage(ctx, who, list, secret, record.Name)
+}
+
+// disableIntegration stops taking an integration's calls.
+func (m *Module) disableIntegration(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.DisableIntegration(ctx.Ctx(), who, ctx.Param("id")); err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.integration_disabled"))
+		return ctx.Redirect(m.URLs().Integrations())
+	}
+	return ctx.Status(stdhttp.StatusNoContent)
+}
+
+// reprocessCall sends a stored call to its processor again.
+func (m *Module) reprocessCall(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if err := m.svc.ReprocessCall(ctx.Ctx(), who, ctx.Param("id"), ctx.Param("call")); err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.call_reprocessed"))
+		return ctx.Redirect(m.URLs().Integrations())
+	}
+	return ctx.Status(stdhttp.StatusAccepted)
 }

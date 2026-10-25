@@ -129,6 +129,12 @@ type Config struct {
 	// more.
 	Chrome func(ctx *fhttp.Context, req ChromeRequest) (any, error)
 
+	// Key is the application's key (APP_KEY), at least MinKeyBytes long. The
+	// secrets of the internal API's integrations are sealed with a key
+	// derived from it for that purpose alone. Optional: without it no
+	// integration can be created, and the receivers answer no call.
+	Key []byte
+
 	// Now is the clock: every timestamp a row carries and the day the open
 	// period and today's screens are counted from are read from it. Nil means
 	// time.Now. A test holds it still; an application leaves it nil.
@@ -318,6 +324,9 @@ func (c Config) Validate() error {
 	}
 	if c.Wallet == nil {
 		return fmt.Errorf("investor: Config.Wallet is nil: arandu-investor needs arandu-wallet installed and registered in bootstrap/app.go; pass walletModule.Service() here")
+	}
+	if len(c.Key) > 0 && len(c.Key) < MinKeyBytes {
+		return fmt.Errorf("investor: Config.Key is %d bytes and has to be at least %d: pass the application's key (APP_KEY)", len(c.Key), MinKeyBytes)
 	}
 	if c.PageSize < 0 || c.PageSize > MaxPageSize {
 		return fmt.Errorf("investor: Config.PageSize is %d, and has to be between 0 and %d, where 0 means %d", c.PageSize, MaxPageSize, DefaultPageSize)

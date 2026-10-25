@@ -543,3 +543,36 @@ func LengthText(n int) string {
 	}
 	return strconv.Itoa(n)
 }
+
+// IntegrationRow is one integration as the admin's list shows it.
+type IntegrationRow struct {
+	ID, Name, Status, StatusKey, Created, LastSecret, Endpoint string
+	Active                                                     bool
+	RotateURL, DisableURL                                      string
+}
+
+// CallRow is one call an integration made.
+type CallRow struct {
+	ID, Integration, Receiver, Status, StatusKey, At, Exception string
+	Attempts                                                    int
+	Failed                                                      bool
+	ReprocessURL                                                string
+}
+
+// AdminIntegrationsPageData is the admin's integrations of the internal
+// API, the calls they made, and -- right after one is created or rotated --
+// its secret, shown this once.
+type AdminIntegrationsPageData struct {
+	Screen
+	Rows []IntegrationRow
+	// Secret and SecretFor are the secret just made and the integration it
+	// belongs to; empty on every other answer.
+	Secret, SecretFor string
+	// Calls are the latest calls, and CallsWired says the application handed
+	// the module the webhook CallService (Module.UseCalls).
+	Calls      []CallRow
+	CallsWired bool
+	// KeyWired says Config.Key is set, without which no integration is made.
+	KeyWired bool
+	StoreURL string
+}

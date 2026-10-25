@@ -43,6 +43,7 @@ const tenant = "acme"
 // world is one application with this package installed over a real database.
 type world struct {
 	sql     *sql.DB
+	conn    *hedatabase.Connection
 	db      *data.DB
 	module  *investor.Module
 	svc     *investor.InvestorService
@@ -104,7 +105,7 @@ func installWith(t *testing.T, change func(*investor.Config)) world {
 			t.Fatalf("applying %s: %v", migration.GetName(), err)
 		}
 	}
-	return world{sql: handle, db: db, module: module, svc: module.Service(), wallets: walletModule.Service()}
+	return world{sql: handle, conn: connection, db: db, module: module, svc: module.Service(), wallets: walletModule.Service()}
 }
 
 // admin is the finance team of the tenant: this package's admin, and

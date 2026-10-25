@@ -205,6 +205,11 @@ var everyRoute = []struct {
 	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods/record-1/publication", "", false},
 	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods/record-1/activation", "", false},
 	{http.MethodDelete, investor.DefaultPrefix + "/admin/payout-methods/record-1/activation", "", false},
+	{http.MethodGet, investor.DefaultPrefix + "/admin/integrations", "", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/integrations", "name=OdA", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/integrations/record-1/secret", "", false},
+	{http.MethodDelete, investor.DefaultPrefix + "/admin/integrations/record-1", "", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/integrations/record-1/calls/call-1/reprocessing", "", false},
 }
 
 // validPersonForm is a registration every check passes, so a refusal of it is
@@ -311,12 +316,14 @@ func TestTheModuleRegistersItsRoutesUnderItsPrefix(t *testing.T) {
 	sort.Strings(got)
 
 	want := []string{
+		"DELETE /widgets/admin/integrations/{id}",
 		"DELETE /widgets/admin/investors/{id}/suspension",
 		"DELETE /widgets/admin/payout-methods/{id}/activation",
 		"DELETE /widgets/admin/payout-methods/{id}/fields/{key}",
 		"DELETE /widgets/me/accounts/{id}",
 		"GET /widgets/admin/costs",
 		"GET /widgets/admin/entries",
+		"GET /widgets/admin/integrations",
 		"GET /widgets/admin/investors",
 		"GET /widgets/admin/investors/{id}",
 		"GET /widgets/admin/investors/{id}/contracts",
@@ -349,6 +356,9 @@ func TestTheModuleRegistersItsRoutesUnderItsPrefix(t *testing.T) {
 		"POST /widgets/admin/costs/{id}/end",
 		"POST /widgets/admin/entries",
 		"POST /widgets/admin/entries/{id}/reversal",
+		"POST /widgets/admin/integrations",
+		"POST /widgets/admin/integrations/{id}/calls/{call}/reprocessing",
+		"POST /widgets/admin/integrations/{id}/secret",
 		"POST /widgets/admin/investors",
 		"POST /widgets/admin/investors/{id}/contracts",
 		"POST /widgets/admin/investors/{id}/suspension",

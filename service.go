@@ -11,6 +11,7 @@ import (
 	"github.com/arandu-io/framework/validation"
 	"github.com/arandu-io/hesape/filesystem"
 	"github.com/arandu-io/hesape/translation"
+	"github.com/arandu-io/hesape/webhook"
 	activitylog "github.com/hyz-is/arandu-activitylog"
 	wallet "github.com/hyz-is/arandu-wallet"
 )
@@ -70,6 +71,12 @@ type InvestorService struct {
 	// without the module writes them in the request's language from the
 	// shipped catalogue.
 	labels func(ctx context.Context) Labels
+	// sealer seals the integrations' secrets, from Config.Key; nil when the
+	// application passed none, and then no integration can be made.
+	sealer *sealer
+	// calls is hesape's webhook CallService, where the internal API's calls
+	// are stored; nil until Module.UseCalls hands it over.
+	calls *webhook.CallService
 }
 
 // labelsFor are the sentences of one request.

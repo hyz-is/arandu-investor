@@ -185,6 +185,7 @@ var generatedQueries = map[string]bool{
 	"Investors": true, "Contracts": true, "ContractProducts": true, "Entries": true,
 	"CostItems": true, "CostItemProducts": true, "Invoices": true, "InvoiceEntries": true,
 	"PayoutMethods": true, "PayoutMethodVersions": true, "PayoutAccountLinks": true, "WithdrawalRecords": true,
+	"Integrations": true, "IntegrationRoutes": true,
 }
 
 // firstModelReach is where a Service first constructs the generated query or

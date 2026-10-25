@@ -12,7 +12,8 @@
         "entries": "Lançamentos",
         "withdrawals": "Saques",
         "payout_methods": "Métodos de recebimento",
-        "integrations": "Integrações"
+        "integrations": "Integrações",
+        "integration": "Integração"
     },
     "field": {
         "name": "Nome",
@@ -134,7 +135,14 @@
         "draft": "Rascunho",
         "direction": "Direção",
         "validator": "Validação",
-        "visible_when": "Visibilidade"
+        "visible_when": "Visibilidade",
+        "attempts": "Tentativas",
+        "endpoint": "Endereço",
+        "error": "Erro",
+        "receiver": "Receptor",
+        "entries": "Lançamentos",
+        "cursor": "Cursor da página",
+        "since": "Desde"
     },
     "screen": {
         "dashboard_title": "Painel do investidor",
@@ -289,7 +297,18 @@
         "withdrawal_history": "Histórico",
         "withdrawal_paid": "Pago",
         "withdrawals_empty_lead": "Nada aguarda pagamento com estes filtros.",
-        "withdrawals_search": "Nome, documento, pedido ou identificador"
+        "withdrawals_search": "Nome, documento, pedido ou identificador",
+        "calls_empty": "Nenhuma chamada ainda",
+        "calls_not_wired": "A aplicação ainda não ligou as chamadas do webhook ao módulo (Module.UseCalls).",
+        "calls_title": "Últimas chamadas",
+        "integrations_empty": "Nenhuma integração",
+        "integrations_empty_lead": "Crie uma para cada sistema que envia lançamentos.",
+        "integrations_lead": "Sistemas que registram lançamentos pela API interna, cada um com o seu segredo de assinatura.",
+        "integrations_no_key": "A chave da aplicação não está configurada: nenhuma integração pode ser criada.",
+        "integrations_title": "Integrações",
+        "new_integration": "Nome do sistema",
+        "secret_once": "Copie agora: ele não aparece de novo. Trocar gera um novo; o antigo ainda assina por 24 horas.",
+        "secret_title": "Segredo de assinatura"
     },
     "control": {
         "search_label": "Buscar em :label",
@@ -342,7 +361,11 @@
         "publish": "Publicar versão",
         "remove": "Remover",
         "replace": "Substituir",
-        "save_account": "Salvar conta"
+        "save_account": "Salvar conta",
+        "confirm_rotate": "Sim, gerar novo segredo",
+        "create_integration": "Criar integração",
+        "reprocess": "Reprocessar",
+        "rotate_secret": "Trocar segredo"
     },
     "kind": {
         "sale": "Venda",
@@ -540,7 +563,9 @@
         "schema_empty": "Inclua ao menos um campo antes de publicar.",
         "schema_too_many": "Use no máximo :max campos.",
         "sibling": "Escolha uma lista anterior com os tipos de chave Pix.",
-        "visible_when": "Escolha um campo de seleção anterior e ao menos um dos valores dele."
+        "visible_when": "Escolha um campo de seleção anterior e ao menos um dos valores dele.",
+        "cursor": "Use o cursor devolvido pela página anterior.",
+        "ingest_batch": "Envie de 1 a :max lançamentos por chamada."
     },
     "report": {
         "summary_sheet": "Resumo",
@@ -625,7 +650,9 @@
         "rules_saved": "Regras salvas no rascunho.",
         "method_published": "Nova versão publicada.",
         "method_activated": "Método disponível para os investidores.",
-        "method_deactivated": "Método desativado."
+        "method_deactivated": "Método desativado.",
+        "call_reprocessed": "A chamada foi enviada para reprocessamento.",
+        "integration_disabled": "Integração desativada."
     },
     "method": {
         "account_help": "Com o dígito.",
@@ -707,5 +734,14 @@
         "30d": "Últimos 30 dias",
         "90d": "Últimos 90 dias",
         "year": "Este ano"
+    },
+    "integration_status": {
+        "active": "Ativa",
+        "disabled": "Desativada"
+    },
+    "call_status": {
+        "received": "Recebida",
+        "processed": "Processada",
+        "failed": "Falhou"
     }
 }

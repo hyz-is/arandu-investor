@@ -473,3 +473,48 @@ func (addEntryListingIndexes) Down(ctx context.Context, conn migrations.Connecti
 		}
 	})
 }
+
+var _ migrations.ReversibleMigration = createIntegrations{}
+
+// createIntegrations is the table of the internal API's integrations, and
+// the one table read across tenants: which tenant an integration's id
+// belongs to.
+type createIntegrations struct{ migrations.BaseMigration }
+
+// GetName is the migration's identity, and it carries the order.
+func (createIntegrations) GetName() string { return migrationIntegrations }
+
+// Up creates the tables.
+func (createIntegrations) Up(ctx context.Context, conn migrations.Connection) error {
+	if err := conn.Schema().Create(ctx, integrationsTable, func(table *schema.Blueprint) {
+		table.String("id", maxIdentifierLen).Primary()
+		table.String("tenant_id", maxIdentifierLen)
+		table.String("name", maxNameLen)
+		table.Text("secret")
+		table.Text("previous_secret").Nullable()
+		table.Timestamp("previous_until").Nullable()
+		table.String("status", maxShortLen)
+		table.Timestamp("last_call_at").Nullable()
+		table.String("created_by", maxIdentifierLen)
+		table.Timestamp("created_at")
+		table.Timestamp("updated_at")
+
+		table.Index([]string{"tenant_id", "created_at", "id"}, "investor_integrations_tenant_idx")
+	}); err != nil {
+		return err
+	}
+	return conn.Schema().Create(ctx, integrationRoutesTable, func(table *schema.Blueprint) {
+		table.String("id", maxIdentifierLen).Primary()
+		table.String("owner_tenant", maxIdentifierLen)
+		table.Timestamp("created_at")
+		table.Timestamp("updated_at")
+	})
+}
+
+// Down drops them.
+func (createIntegrations) Down(ctx context.Context, conn migrations.Connection) error {
+	if err := conn.Schema().DropIfExists(ctx, integrationRoutesTable); err != nil {
+		return err
+	}
+	return conn.Schema().DropIfExists(ctx, integrationsTable)
+}

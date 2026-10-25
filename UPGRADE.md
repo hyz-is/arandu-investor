@@ -51,6 +51,14 @@ views with `aru vendor:publish --tag=view` (compare, then `--apply`) and run
   `admin/payout-methods`, `admin/payout-method` and `admin/withdrawal`.
   `aru vendor:publish --tag=view` lists them; publish the new ones with
   `--apply`, merge the changed ones by hand, then `aru view:build`.
+- The internal API: pass `Config.Key` (APP_KEY), put
+  `investorModule.Receivers()` in `webhook.Config.Receivers`, register the
+  webhook module, exempt its receive paths from CSRF
+  (`webhooks.CSRFExemptPaths()`), run its migrations and its scheduled
+  clean, and call `investorModule.UseCalls(webhooks.CallService())`. Give the
+  admin `investor.integrations.manage` and the webhook module's `CallList`,
+  `CallView` and `CallProcess` actions. Then create an integration on the
+  admin's screen and give its id and secret to the sender.
 - The field type `crypto_address` (bech32, base58check, EIP-55 checksums)
   the specification named is not in the catalogue: validating a crypto
   address is a reusable capability no module of the ecosystem owns yet. The

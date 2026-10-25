@@ -12,7 +12,8 @@
         "entries": "Entries",
         "withdrawals": "Withdrawals",
         "payout_methods": "Payout methods",
-        "integrations": "Integrations"
+        "integrations": "Integrations",
+        "integration": "Integration"
     },
     "field": {
         "name": "Name",
@@ -134,7 +135,14 @@
         "draft": "Draft",
         "direction": "Direction",
         "validator": "Validation",
-        "visible_when": "Visibility"
+        "visible_when": "Visibility",
+        "attempts": "Attempts",
+        "endpoint": "Address",
+        "error": "Error",
+        "receiver": "Receiver",
+        "entries": "Entries",
+        "cursor": "Cursor",
+        "since": "Since"
     },
     "screen": {
         "dashboard_title": "Investor dashboard",
@@ -289,7 +297,18 @@
         "withdrawal_history": "History",
         "withdrawal_paid": "Paid",
         "withdrawals_empty_lead": "Nothing waits for payment with these filters.",
-        "withdrawals_search": "Name, document, request or identifier"
+        "withdrawals_search": "Name, document, request or identifier",
+        "calls_empty": "No call yet",
+        "calls_not_wired": "The application has not handed the module the webhook calls (Module.UseCalls).",
+        "calls_title": "Latest calls",
+        "integrations_empty": "No integration",
+        "integrations_empty_lead": "Create one for each system that sends entries.",
+        "integrations_lead": "Systems that record entries through the internal API, each with its own signing secret.",
+        "integrations_no_key": "The application's key is not configured: no integration can be created.",
+        "integrations_title": "Integrations",
+        "new_integration": "Name of the system",
+        "secret_once": "Copy it now: it is not shown again. Rotating makes a new one; the old one signs for 24 more hours.",
+        "secret_title": "Signing secret"
     },
     "control": {
         "search_label": "Search :label",
@@ -342,7 +361,11 @@
         "publish": "Publish version",
         "remove": "Remove",
         "replace": "Replace",
-        "save_account": "Save account"
+        "save_account": "Save account",
+        "confirm_rotate": "Yes, make a new secret",
+        "create_integration": "Create integration",
+        "reprocess": "Process again",
+        "rotate_secret": "Rotate secret"
     },
     "kind": {
         "sale": "Sale",
@@ -540,7 +563,9 @@
         "schema_empty": "needs at least one field to be published",
         "schema_too_many": "can have at most :max fields",
         "sibling": "must name an earlier select whose values are kinds of PIX key",
-        "visible_when": "must name an earlier select or radio and some of its values"
+        "visible_when": "must name an earlier select or radio and some of its values",
+        "cursor": "is not a cursor a reconciliation answered",
+        "ingest_batch": "must carry between 1 and :max entries"
     },
     "report": {
         "summary_sheet": "Summary",
@@ -625,7 +650,9 @@
         "rules_saved": "Rules saved in the draft.",
         "method_published": "New version published.",
         "method_activated": "Method offered to investors.",
-        "method_deactivated": "Method deactivated."
+        "method_deactivated": "Method deactivated.",
+        "call_reprocessed": "The call was sent to be processed again.",
+        "integration_disabled": "Integration disabled."
     },
     "method": {
         "account_help": "With the check digit.",
@@ -707,5 +734,14 @@
         "30d": "Last 30 days",
         "90d": "Last 90 days",
         "year": "This year"
+    },
+    "integration_status": {
+        "active": "Active",
+        "disabled": "Disabled"
+    },
+    "call_status": {
+        "received": "Received",
+        "processed": "Processed",
+        "failed": "Failed"
     }
 }
