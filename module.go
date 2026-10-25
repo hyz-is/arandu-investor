@@ -1463,7 +1463,7 @@ func (m *Module) Migrations() []foundation.Migration {
 		createEntries{}, createCostItems{}, createCostItemProducts{},
 		createInvoices{}, createInvoiceEntries{},
 		addContractShareBase{}, addEntryPublicRef{},
-		createPayoutMethods{}, seedPayoutMethods{labels: m.Labels(m.cfg.Locale)},
+		createPayoutMethods{}, seedPayoutMethods{locale: m.Labels(m.cfg.Locale).Locale, translator: m.cfg.Translator},
 		createWithdrawalRecords{}, addEntryListingIndexes{}, createIntegrations{},
 	}
 }

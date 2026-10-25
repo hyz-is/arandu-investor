@@ -148,6 +148,15 @@ a release is corrected by another release and never by moving a tag.
 - `Close` and `CloseDue` write the closing to the activity log only when
   they made the invoice: closing a closed period again logs nothing.
 
+### Fixed
+
+- The second application a process boots -- a test suite boots one per
+  test -- no longer panics with "20261024_0012_seed_investor_payout_methods
+  is registered twice": the seed migration held the module itself, so two
+  modules declared two different migrations under one name. It holds the
+  locale and the translator now, and two modules over the same
+  configuration declare the same migration.
+
 ### Removed
 
 - `InvestorService.Withdrawals` and `InvestorWithdrawal`: the queue is

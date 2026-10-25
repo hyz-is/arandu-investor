@@ -9,6 +9,7 @@ import (
 
 	"github.com/arandu-io/hesape/database/migrations"
 	"github.com/arandu-io/hesape/database/schema"
+	"github.com/arandu-io/hesape/translation"
 )
 
 // The migrations added after the first release, each beside what it changes.
@@ -201,11 +202,21 @@ var _ migrations.ReversibleMigration = seedPayoutMethods{}
 // running it again changes nothing: a tenant with methods is not seeded
 // twice, and an account with a link is not linked twice.
 //
-// The labels are the module's, in Config.Locale, so the methods speak the
-// language the application does.
+// The labels are the module's, in Config.Locale and from Config.Translator
+// before the shipped catalogue, so the methods speak the language the
+// application does. The migration keeps the locale and the translator rather
+// than the module: the migrations registry compares what two applications of
+// one process declare under a name -- a test suite boots one per test -- and
+// two modules over the same configuration declare the same migration.
 type seedPayoutMethods struct {
 	migrations.BaseMigration
-	labels Labels
+	locale     string
+	translator *translation.Translator
+}
+
+// labels are the sentences the methods are seeded with.
+func (m seedPayoutMethods) labels() Labels {
+	return Labels{Locale: m.locale, module: &Module{cfg: Config{Translator: m.translator}}}
 }
 
 // GetName is the migration's identity, and it carries the order.
@@ -250,7 +261,7 @@ func (m seedPayoutMethods) seedTenant(ctx context.Context, conn migrations.Conne
 		return nil, err
 	}
 	if len(existing) == 0 {
-		for i, seed := range seededMethods(m.labels) {
+		for i, seed := range seededMethods(m.labels()) {
 			methodID, err := data.NewID()
 			if err != nil {
 				return nil, err
