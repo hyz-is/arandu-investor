@@ -260,3 +260,33 @@ func TestASuspendedInvestorTakesPartInNoClosingAndDueContractsCloseTogether(t *t
 		t.Fatalf("closed %d (want Ana's, 10000), failed %v (want Bruno's)", len(closed), failed)
 	}
 }
+
+func TestClosingAPeriodAgainLogsNothingNew(t *testing.T) {
+	t.Parallel()
+	w := install(t)
+	ctx := context.Background()
+	ana := registerPerson(t, w, "user-ana", cpfAna)
+	c := contractOver(t, w, ana, 1500)
+	record(t, w, "sale-1", investor.KindSale, "loccrm", "2026-10-05", 1000000, 0)
+	first, err := w.svc.Close(ctx, admin(), c.ID, "2026-10-20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.svc.Close(ctx, admin(), c.ID, "2026-10-21")
+	if err != nil || again.ID != first.ID {
+		t.Fatalf("closing again: %v, %v", again, err)
+	}
+	if closed, failed, err := w.svc.CloseDue(ctx, admin(), "2026-11-20"); err != nil || len(failed) != 0 || len(closed) != 1 {
+		t.Fatalf("closing the next period: %v, %v, %v", closed, failed, err)
+	}
+	if closed, failed, err := w.svc.CloseDue(ctx, admin(), "2026-11-20"); err != nil || len(failed) != 0 || len(closed) != 1 {
+		t.Fatalf("closing the next period again: %v, %v, %v", closed, failed, err)
+	}
+	var n int
+	if err := w.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM activity_log WHERE tenant_id = ? AND event = ?`, tenant, investor.EventPeriodClosed).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("the log holds %d closings, want one per period: 2", n)
+	}
+}

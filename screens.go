@@ -389,35 +389,6 @@ func entryRows(u URLs, l Labels, entries []*Entry) []EntryRow {
 	return rows
 }
 
-// withdrawalRows are the operator's queue.
-func withdrawalRows(u URLs, l Labels, list []InvestorWithdrawal, loc *time.Location) []WithdrawalRow {
-	rows := make([]WithdrawalRow, 0, len(list))
-	for _, w := range list {
-		r := w.Request
-		name := ""
-		if w.Investor != nil {
-			name = w.Investor.Name
-		}
-		account := r.AccountSnapshot["label"]
-		if holder := r.AccountSnapshot["holder_name"]; holder != "" {
-			account += " · " + holder
-		}
-		row := WithdrawalRow{
-			ID: r.ID, Investor: name, Amount: brl(int64(r.Amount)), Account: account,
-			Status: l.T("withdrawal." + string(r.Status)), StatusKey: string(r.Status),
-			RequestedAt: r.RequestedAt.In(loc).Format("02/01/2006 15:04"), Reason: r.RejectedReason,
-			Open: r.Status == wallet.WithdrawalRequested, Processing: r.Status == wallet.WithdrawalProcessing,
-			Paid:       r.Status == wallet.WithdrawalPaid,
-			ProcessURL: u.Process(r.ID), PayURL: u.Pay(r.ID), RejectURL: u.Reject(r.ID),
-		}
-		if row.Paid && r.ReceiptKey != "" && w.Invoice != nil {
-			row.ReceiptURL = u.Receipt(w.Invoice.ID)
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
 // AdminNav is the bar on top of every admin screen: the four lists the admin
 // works in, the current one marked.
 func (s Screen) AdminNav(current string) template.HTML {
@@ -425,6 +396,7 @@ func (s Screen) AdminNav(current string) template.HTML {
 	b.WriteString(`<nav class="flex flex-wrap items-center gap-1 border-b pb-3" aria-label="` + template.HTMLEscapeString(s.Labels.T("noun.investors")) + `">`)
 	for _, item := range []struct{ key, path string }{
 		{"investors", s.URLs.Investors()}, {"entries", s.URLs.Entries()}, {"costs", s.URLs.AdminCosts()}, {"withdrawals", s.URLs.Withdrawals()},
+		{"payout_methods", s.URLs.PayoutMethods()}, {"integrations", s.URLs.Integrations()},
 	} {
 		b.WriteString(string(components.Link(components.LinkProps{
 			Label: s.Labels.T("noun." + item.key), URL: item.path,
@@ -488,7 +460,11 @@ func (s Screen) WithdrawForm(action string, accounts []AccountOption) template.H
 	b.WriteString(`<select class="select h-8 min-w-48 text-xs" name="account_id" required aria-label="` + esc(s.Labels.T("field.account")) + `">`)
 	b.WriteString(`<option value="">` + esc(s.Labels.T("control.choose_account")) + `</option>`)
 	for _, a := range accounts {
-		b.WriteString(`<option value="` + esc(a.ID) + `">` + esc(a.Label) + `</option>`)
+		selected := ""
+		if a.Default {
+			selected = " selected"
+		}
+		b.WriteString(`<option value="` + esc(a.ID) + `"` + selected + `>` + esc(a.Label) + `</option>`)
 	}
 	b.WriteString(`</select>`)
 	b.WriteString(`<button class="btn" data-size="sm" type="submit">` + esc(s.Labels.T("control.request_withdrawal")) + `</button></form>`)

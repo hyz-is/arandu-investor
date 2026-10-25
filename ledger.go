@@ -105,7 +105,13 @@ const (
 	SourceAPI EntrySource = "api"
 	// SourceManual is the admin, by hand.
 	SourceManual EntrySource = "manual"
+	// SourceIngest is another system, through the internal API.
+	SourceIngest EntrySource = "ingest"
 )
+
+// EntrySources are where an entry can come from, in the order a filter
+// lists them.
+var EntrySources = []EntrySource{SourceAPI, SourceIngest, SourceManual}
 
 var entryTable = model.NewTable(model.TableSpec{
 	Name:      entriesTable,

@@ -3,8 +3,10 @@ package investor
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/arandu-io/framework/security"
+	wallet "github.com/hyz-is/arandu-wallet"
 )
 
 // The actions of this package. Constants rather than strings at the call site:
@@ -29,6 +31,26 @@ const (
 	ContractView security.Action = "investor.contract.view"
 	// ReportsView is reading an investor's invoices and income reports.
 	ReportsView security.Action = "investor.reports.view"
+	// PayoutMethodsManage is configuring the payout methods: their fields,
+	// their versions, offering and withdrawing them.
+	PayoutMethodsManage security.Action = "investor.payout_methods.manage"
+	// PayoutMethodsView is reading the payout methods: every one for the
+	// admin, the ones offered and the ones of their own accounts for an
+	// investor.
+	PayoutMethodsView security.Action = "investor.payout_methods.view"
+	// PayoutAccountsManage is declaring, replacing, removing and choosing the
+	// default of one's own payout accounts. Only the investor does it; the
+	// admin reads them.
+	PayoutAccountsManage security.Action = "investor.payout_accounts.manage"
+	// WithdrawalsOperate is taking, paying and rejecting the investors'
+	// withdrawals: the admin who is also arandu-wallet's operator.
+	WithdrawalsOperate security.Action = "investor.withdrawals.operate"
+	// EntriesIngest is recording entries sent through the internal API: only
+	// the machine subject of a signed integration, never a person.
+	EntriesIngest security.Action = "investor.entries.ingest"
+	// IntegrationsManage is creating the internal API's integrations,
+	// rotating their secrets and processing their calls again.
+	IntegrationsManage security.Action = "investor.integrations.manage"
 	// AdminAction is being this package's admin, held as an action: what an
 	// application whose permissions arandu-permission administers puts in a
 	// group, so the people of that group are the admin without a role
@@ -52,6 +74,29 @@ func IsAdmin(s security.Subject) bool { return s.HasRole(AdminRole) || s.Can(Adm
 // behalf. Which people hold it is the application's to decide, through
 // arandu-permission; this package only reads it off the subject.
 const AdminRole = "investor.admin"
+
+// The machine subject of an integration of the internal API: its identifier
+// starts with ingestSubjectPrefix, it carries ingestRole, and nobody signed
+// in is one. IngestSubject is the only place one is made.
+const (
+	ingestSubjectPrefix = "investor-integration:"
+	ingestRole          = "investor.ingest"
+)
+
+// IngestSubject is the subject an integration records entries as: the
+// integration, in the tenant its signature resolved to. The receiver of the
+// internal API derives it from the integration it found; nothing a request
+// carries names it.
+func IngestSubject(integrationID, tenant string) security.Subject {
+	return security.Subject{ID: ingestSubjectPrefix + integrationID, Tenant: tenant, Roles: []string{ingestRole}, Verified: true}
+}
+
+// IsIngestSubject reports whether the subject is an integration's machine
+// subject, and not a person acting as one.
+func IsIngestSubject(s security.Subject) bool {
+	return strings.HasPrefix(s.ID, ingestSubjectPrefix) && len(s.ID) > len(ingestSubjectPrefix) &&
+		s.HasRole(ingestRole) && s.Impersonator == nil && !s.IsGuest()
+}
 
 // InvestorPolicy is the only authority over who does what with an Investor
 // and everything that belongs to one: contracts, statement, invoices.
@@ -102,9 +147,27 @@ func (InvestorPolicy) Can(ctx context.Context, s security.Subject, a security.Ac
 	// is refused to everybody until a rule names it.
 	if IsAdmin(s) {
 		switch a {
-		case InvestorsManage, EntriesManage, CostsManage, DashboardView, ContractView, ReportsView:
+		case InvestorsManage, EntriesManage, CostsManage, DashboardView, ContractView, ReportsView,
+			PayoutMethodsManage, PayoutMethodsView, IntegrationsManage:
+			return nil
+		case WithdrawalsOperate:
+			// Paying is moving money, which arandu-wallet asks its own
+			// operator for: the admin who is not one is refused here rather
+			// than halfway through a payment.
+			if wallet.IsOperator(s) {
+				return nil
+			}
+		}
+	}
+
+	// The internal API records entries as the subject its integration
+	// derives, and only that subject: no person holds this action, whatever
+	// role or action an application gave them.
+	if a == EntriesIngest {
+		if IsIngestSubject(s) && record.ID == "" {
 			return nil
 		}
+		return fmt.Errorf("only an integration's machine subject records entries through the internal API")
 	}
 
 	// What an investor reads about themselves. The probe -- the empty record --
@@ -112,7 +175,11 @@ func (InvestorPolicy) Can(ctx context.Context, s security.Subject, a security.Ac
 	// then narrows the statement to the investor whose user is the subject. The
 	// second call, on the loaded row, is where the ownership is decided.
 	switch a {
-	case DashboardView, ContractView, ReportsView:
+	case DashboardView, ContractView, ReportsView, PayoutMethodsView, PayoutAccountsManage:
+		// A machine subject is no investor.
+		if IsIngestSubject(s) {
+			break
+		}
 		if record.ID == "" {
 			return nil
 		}

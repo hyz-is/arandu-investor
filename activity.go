@@ -29,6 +29,21 @@ const (
 	EventWithdrawalTaken     = "withdrawal.processing"
 	EventWithdrawalPaid      = "withdrawal.paid"
 	EventWithdrawalRejected  = "withdrawal.rejected"
+
+	EventWithdrawalCancelled     = "withdrawal.cancelled"
+	EventPayoutMethodCreated     = "payout_method.created"
+	EventPayoutMethodUpdated     = "payout_method.updated"
+	EventPayoutMethodPublished   = "payout_method.published"
+	EventPayoutMethodActivated   = "payout_method.activated"
+	EventPayoutMethodDeactivated = "payout_method.deactivated"
+	EventPayoutAccountDefault    = "payout_account.default"
+	EventPayoutAccountReplaced   = "payout_account.replaced"
+	EventPayoutAccountRemoved    = "payout_account.removed"
+	EventIntegrationCreated      = "integration.created"
+	EventIntegrationRotated      = "integration.rotated"
+	EventIntegrationDisabled     = "integration.disabled"
+	EventEntriesIngested         = "entries.ingested"
+	EventCallReprocessed         = "integration.call_reprocessed"
 )
 
 // record writes one entry of the act just done, under the Grant it was

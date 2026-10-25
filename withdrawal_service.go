@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/arandu-io/framework/data"
 	"github.com/arandu-io/framework/security"
 	"github.com/arandu-io/framework/validation"
+	"github.com/arandu-io/hesape/database"
 	wallet "github.com/hyz-is/arandu-wallet"
 )
 
@@ -46,12 +48,11 @@ func (v InvoiceView) Withdrawable() bool {
 var ErrNotWithdrawable = errors.New("investor: this invoice cannot be withdrawn now")
 
 // WithdrawInvoice asks arandu-wallet to pay one invoice, whole, to one of the
-// investor's payout accounts. The investor asks for their own; the admin may
-// ask on an investor's behalf.
+// investor's payout accounts -- the default one when none is named. The
+// account has to take new withdrawals: its method active, the account
+// neither replaced nor removed. The investor asks for their own; the admin
+// may ask on an investor's behalf.
 func (s *InvestorService) WithdrawInvoice(ctx context.Context, actor security.Subject, invoiceID, accountID string) (*InvoiceView, error) {
-	if accountID == "" {
-		return nil, validation.Errors{"account_id": {message("account_required")}}
-	}
 	g, err := security.Authorize(ctx, s.policy, actor, ReportsView, Investor{})
 	if err != nil {
 		return nil, err
@@ -80,6 +81,23 @@ func (s *InvestorService) WithdrawInvoice(ctx context.Context, actor security.Su
 	if !view.Withdrawable() {
 		return nil, fmt.Errorf("%w: status %s, amount %d", ErrNotWithdrawable, invoice.Status, invoice.Amount)
 	}
+	accounts, err := s.accountViews(ctx, g, actor, owner)
+	if err != nil {
+		return nil, err
+	}
+	var chosen *PayoutAccountView
+	for i := range accounts {
+		if (accountID == "" && accounts[i].Default) || (accountID != "" && accounts[i].Account.ID == accountID) {
+			chosen = &accounts[i]
+		}
+	}
+	switch {
+	case chosen == nil:
+		return nil, validation.Errors{"account_id": {message("account_required")}}
+	case !chosen.Usable || chosen.Link == nil:
+		return nil, validation.Errors{"account_id": {message("account_inactive")}}
+	}
+	accountID = chosen.Account.ID
 	w, err := s.wallets.FindBySlug(ctx, actor, owner.UserID, WalletSlug)
 	if err != nil {
 		return nil, err
@@ -99,7 +117,34 @@ func (s *InvestorService) WithdrawInvoice(ctx context.Context, actor security.Su
 	invoice.WithdrawalRequestID = req.ID
 	invoice.WithdrawalAttempts = attempt
 	invoice.UpdatedAt = s.now()
-	if _, err := invoice.Save(ctx, g); err != nil {
+	rec, err := WithdrawalRecords(s.db).Where("request_id", "=", req.ID).First(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil {
+		if rec, err = WithdrawalRecords(s.db).New(); err != nil {
+			return nil, err
+		}
+		if rec.ID, err = data.NewID(); err != nil {
+			return nil, err
+		}
+		rec.TenantID = data.Tenant(g)
+		rec.RequestID, rec.InvoiceID, rec.InvestorID = req.ID, invoice.ID, owner.ID
+		rec.InvestorName, rec.InvestorDocument = owner.DisplayName(), owner.Document
+		rec.AccountID, rec.MethodID, rec.VersionID = accountID, chosen.Link.MethodID, chosen.Link.VersionID
+		rec.Amount = invoice.Amount
+		rec.RequestedBy, rec.RequestedAt = req.RequestedBy, req.RequestedAt
+		rec.CreatedAt = s.now()
+	}
+	rec.Follow(req, s.now())
+	err = database.Transaction(ctx, s.db, func(ctx context.Context) error {
+		if _, err := invoice.Save(ctx, g); err != nil {
+			return err
+		}
+		_, err := rec.Save(ctx, g)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	if err := s.record(ctx, g, actor, EventWithdrawalRequested, "investor_invoice", invoice.ID, map[string]any{

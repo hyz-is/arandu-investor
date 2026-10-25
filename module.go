@@ -39,6 +39,7 @@ import (
 	"github.com/arandu-io/hesape/database/migrations"
 	"github.com/arandu-io/hesape/database/schema"
 	hview "github.com/arandu-io/hesape/view"
+	"github.com/arandu-io/kyse/components"
 	wallet "github.com/hyz-is/arandu-wallet"
 )
 
@@ -208,6 +209,30 @@ func (m *Module) handlers() map[string]func(*fhttp.Context) error {
 		"investor.admin.withdrawals.process":  m.startWithdrawal,
 		"investor.admin.withdrawals.pay":      m.payWithdrawal,
 		"investor.admin.withdrawals.reject":   m.rejectWithdrawal,
+
+		"investor.invoices.cancel":                     m.cancelWithdrawal,
+		"investor.me.accounts.index":                   m.myAccounts,
+		"investor.me.accounts.create":                  m.newAccount,
+		"investor.me.accounts.store":                   m.storeAccount,
+		"investor.me.accounts.default":                 m.defaultAccount,
+		"investor.me.accounts.edit":                    m.editAccount,
+		"investor.me.accounts.replace":                 m.replaceAccount,
+		"investor.me.accounts.destroy":                 m.destroyAccount,
+		"investor.me.movements":                        m.movements,
+		"investor.me.documents":                        m.documents,
+		"investor.admin.withdrawals.show":              m.withdrawal,
+		"investor.admin.payout_methods.index":          m.payoutMethods,
+		"investor.admin.payout_methods.store":          m.storePayoutMethod,
+		"investor.admin.payout_methods.show":           m.payoutMethod,
+		"investor.admin.payout_methods.update":         m.updatePayoutMethod,
+		"investor.admin.payout_methods.fields.store":   m.storeField,
+		"investor.admin.payout_methods.fields.update":  m.updateField,
+		"investor.admin.payout_methods.fields.destroy": m.destroyField,
+		"investor.admin.payout_methods.fields.move":    m.moveField,
+		"investor.admin.payout_methods.rules":          m.updateRules,
+		"investor.admin.payout_methods.publish":        m.publishMethod,
+		"investor.admin.payout_methods.activate":       m.activateMethod,
+		"investor.admin.payout_methods.deactivate":     m.deactivateMethod,
 	}
 }
 
@@ -408,6 +433,10 @@ func (m *Module) show(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
+	accounts, err := m.svc.PayoutAccountViews(ctx.Ctx(), who, record.ID)
+	if err != nil {
+		return err
+	}
 	sc, err := m.screen(ctx, who, "screen.admin_investor_title", true)
 	if err != nil {
 		return err
@@ -416,6 +445,7 @@ func (m *Module) show(ctx *fhttp.Context) error {
 	u := m.URLs()
 	return ctx.View(ViewAdminInvestor, AdminInvestorPageData{
 		Screen:              sc,
+		Accounts:            accountCards(m.URLs(), sc.Labels, accounts),
 		Investor:            investorRow(m.URLs(), sc.Labels, record),
 		LegalName:           record.LegalName,
 		LegalRepresentative: record.LegalRepresentative,
@@ -449,7 +479,7 @@ func (m *Module) mine(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	accounts, err := m.svc.PayoutAccounts(ctx.Ctx(), who, record.ID)
+	accounts, err := m.svc.PayoutAccountViews(ctx.Ctx(), who, record.ID)
 	if err != nil {
 		return err
 	}
@@ -471,7 +501,7 @@ func (m *Module) mine(ctx *fhttp.Context) error {
 		WithdrawnTotal:    brl(withdrawn),
 		Contracts:         contractRows(m.URLs(), sc.Labels, contracts),
 		Invoices:          invoiceRows(m.URLs(), sc.Labels, invoices),
-		Accounts:          accountOptions(accounts),
+		Accounts:          usableAccountOptions(accounts),
 		Year:              now.Year(),
 		Month:             int(now.Month()),
 		ReportsURL:        m.URLs().MyReports(),
@@ -638,7 +668,14 @@ func (m *Module) myContracts(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, ContractList{items: items})
+	if ctx.WantsJSON() {
+		return ctx.JSON(stdhttp.StatusOK, ContractList{items: items})
+	}
+	sc, err := m.screen(ctx, who, "screen.contracts_title", false)
+	if err != nil {
+		return err
+	}
+	return ctx.View(ViewContracts, ContractsPageData{Screen: sc, Contracts: contractRows(m.URLs(), sc.Labels, items)})
 }
 
 // storeContract registers the original version of a contract.
@@ -793,8 +830,18 @@ func (m *Module) adminCosts(ctx *fhttp.Context) error {
 // ordered on the server.
 func (m *Module) entries(ctx *fhttp.Context) error {
 	page, _ := strconv.Atoi(ctx.Query("page"))
+	from, errFrom := ParseDay(ctx.Query("from"))
+	to, errTo := ParseDay(ctx.Query("to"))
+	if errFrom != nil || errTo != nil {
+		return validation.Errors{"period": {message("period_days", dayLayout)}}
+	}
+	period := ctx.Query("period")
+	if p := periodFrom(period, m.today()); !p.IsZero() {
+		from = p
+	}
 	q := EntriesQuery{
-		Search: ctx.Query("q"), Kind: EntryKind(ctx.Query("kind")),
+		Search: ctx.Query("q"), Kind: EntryKind(ctx.Query("kind")), ProductID: ctx.Query("product"),
+		Source: EntrySource(ctx.Query("source")), From: from, To: to,
 		Sort: ctx.Query("sort"), Dir: ctx.Query("dir"), Page: page, PerPage: m.cfg.PageSize,
 	}
 	who, _ := ctx.User()
@@ -821,6 +868,8 @@ func (m *Module) entries(ctx *fhttp.Context) error {
 	return ctx.View(ViewAdminEntries, AdminEntriesPageData{
 		Screen: sc, Rows: entryRows(m.URLs(), sc.Labels, rows),
 		Query: q.Search, Kind: string(q.Kind), Sort: q.Sort, Dir: q.Dir,
+		Product: q.ProductID, Source: string(q.Source), Period: period,
+		SourceOptions: sc.sourceOptions(), PeriodOptions: sc.periodOptions(),
 		CurrentPage: page, Pages: pages, Total: total,
 		URL: u.Entries(), StoreURL: u.Entries(), CloseDueURL: u.CloseDue(),
 		Today: string(m.today()),
@@ -837,18 +886,60 @@ func (m *Module) costs(ctx *fhttp.Context) error {
 	return ctx.JSON(stdhttp.StatusOK, costsResource(views))
 }
 
-// myInvoices answers the invoices of the investor who is asking.
+// myInvoices answers the invoices of the investor who is asking, with their
+// withdrawals, a page at a time: ?status=, ?year= and ?page=.
 func (m *Module) myInvoices(ctx *fhttp.Context) error {
 	who, _ := ctx.User()
 	me, err := m.svc.Mine(ctx.Ctx(), who)
 	if err != nil {
 		return err
 	}
-	list, err := m.svc.InvoiceViews(ctx.Ctx(), who, me.ID)
+	if ctx.WantsJSON() && ctx.Query("page") == "" && ctx.Query("status") == "" && ctx.Query("year") == "" {
+		list, err := m.svc.InvoiceViews(ctx.Ctx(), who, me.ID)
+		if err != nil {
+			return err
+		}
+		return ctx.JSON(stdhttp.StatusOK, invoiceViewsResource(list))
+	}
+	page, _ := strconv.Atoi(ctx.Query("page"))
+	year, _ := strconv.Atoi(ctx.Query("year"))
+	views, total, err := m.svc.InvoicePage(ctx.Ctx(), who, me.ID, InvoiceFilter{
+		Status: InvoiceStatus(ctx.Query("status")), Year: year, Page: page, PerPage: m.cfg.PageSize,
+	})
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, invoiceViewsResource(list))
+	if ctx.WantsJSON() {
+		return ctx.JSON(stdhttp.StatusOK, invoiceViewsResource(views))
+	}
+	accounts, err := m.svc.MyPayoutAccounts(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	contracts, err := m.svc.InvestorContracts(ctx.Ctx(), who, me.ID)
+	if err != nil {
+		return err
+	}
+	sc, err := m.screen(ctx, who, "screen.invoices_title", false)
+	if err != nil {
+		return err
+	}
+	first := 0
+	for _, c := range contracts {
+		if y := c.Contract().StartsOn.Time().Year(); first == 0 || y < first {
+			first = y
+		}
+	}
+	if page < 1 {
+		page = 1
+	}
+	return ctx.View(ViewInvoices, InvoicesPageData{
+		Screen: sc, Rows: invoiceRows(m.URLs(), sc.Labels, views), Accounts: usableAccountOptions(accounts),
+		Status: ctx.Query("status"), Year: ctx.Query("year"),
+		StatusOptions: invoiceStatusOptions(sc.Labels), YearOptions: yearOptions(first, m.svc.now().In(m.cfg.Location).Year()),
+		CurrentPage: page, Pages: pageCount(total, m.cfg.PageSize), Total: total, URL: m.URLs().MyInvoices(),
+		ShowCosts: anyCostsShown(views),
+	})
 }
 
 // withdrawInvoice asks for one invoice to be paid out, whole, to the account
@@ -1078,6 +1169,9 @@ func (m *Module) closeDue(ctx *fhttp.Context) error {
 // kind is a PIX key, which is what earlier releases took.
 func (m *Module) storePayoutAccount(ctx *fhttp.Context) error {
 	who, _ := ctx.User()
+	if ctx.Input("method") != "" {
+		return m.storeAccount(ctx)
+	}
 	var (
 		account *wallet.PayoutAccount
 		err     error
@@ -1117,34 +1211,150 @@ func (m *Module) invoiceReceipt(ctx *fhttp.Context) error {
 	return err
 }
 
-// withdrawals is the operator's queue of investors' withdrawals, filtered by
-// ?status=.
+// withdrawals is the operator's queue of investors' withdrawals, a page at a
+// time: ?status= (repeated; requested and processing when absent), ?method=,
+// ?investor=, ?period= (7d, 30d, 90d, year) or ?from=&to=, ?q= and ?page=.
 func (m *Module) withdrawals(ctx *fhttp.Context) error {
+	from, errFrom := ParseDay(ctx.Query("from"))
+	to, errTo := ParseDay(ctx.Query("to"))
+	if errFrom != nil || errTo != nil {
+		return validation.Errors{"period": {message("period_days", dayLayout)}}
+	}
+	period := ctx.Query("period")
+	if p := periodFrom(period, m.today()); !p.IsZero() {
+		from = p
+	}
+	var statuses []wallet.WithdrawalStatus
+	var chosen []string
+	for _, st := range ctx.Request.URL.Query()["status"] {
+		if st = strings.TrimSpace(st); st != "" {
+			statuses = append(statuses, wallet.WithdrawalStatus(st))
+			chosen = append(chosen, st)
+		}
+	}
+	page, _ := strconv.Atoi(ctx.Query("page"))
+	q := WithdrawalQuery{
+		Statuses: statuses, MethodID: ctx.Query("method"), InvestorID: ctx.Query("investor"),
+		From: from, To: to, Search: ctx.Query("q"), Page: page, PerPage: m.cfg.PageSize,
+	}
 	who, _ := ctx.User()
-	status := wallet.WithdrawalStatus(ctx.Query("status"))
-	list, err := m.svc.Withdrawals(ctx.Ctx(), who, status)
+	records, total, err := m.svc.WithdrawalQueue(ctx.Ctx(), who, q)
 	if err != nil {
 		return err
 	}
 	if ctx.WantsJSON() {
-		items := make([]map[string]any, 0, len(list))
-		for _, w := range list {
-			items = append(items, map[string]any{
-				"id": w.Request.ID, "invoice_id": w.Invoice.ID, "investor_id": w.Invoice.InvestorID,
-				"amount": int64(w.Request.Amount), "status": string(w.Request.Status),
-				"requested_at": w.Request.RequestedAt.UTC().Format(time.RFC3339),
-			})
+		items := make([]map[string]any, 0, len(records))
+		for _, r := range records {
+			items = append(items, withdrawalFields(r))
 		}
-		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items})
+		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items, "total": total})
+	}
+	methods, err := m.svc.PayoutMethods(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	investors, err := m.svc.List(ctx.Ctx(), who, data.Query{Limit: maxLimit})
+	if err != nil {
+		return err
 	}
 	sc, err := m.screen(ctx, who, "screen.admin_withdrawals_title", true)
 	if err != nil {
 		return err
 	}
+	byID := map[string]*PayoutMethod{}
+	methodOptions := make([]components.SelectOption, 0, len(methods))
+	for _, v := range methods {
+		byID[v.Method.ID] = v.Method
+		methodOptions = append(methodOptions, components.SelectOption{Value: v.Method.ID, Label: v.Method.Name})
+	}
+	investorOptions := make([]components.SelectOption, 0, len(investors))
+	for _, i := range investors {
+		investorOptions = append(investorOptions, components.SelectOption{Value: i.ID, Label: i.DisplayName()})
+	}
+	if page < 1 {
+		page = 1
+	}
+	status := ""
+	if len(chosen) > 0 {
+		status = chosen[0]
+	}
 	return ctx.View(ViewAdminWithdrawal, AdminWithdrawalsPageData{
-		Screen: sc, Rows: withdrawalRows(m.URLs(), sc.Labels, list, m.cfg.Location),
-		Status: string(status), URL: m.URLs().Withdrawals(),
+		Screen: sc, Rows: queueRows(m.URLs(), sc.Labels, records, byID, m.cfg.Location),
+		Status: status, Statuses: chosen, URL: m.URLs().Withdrawals(),
+		Method: q.MethodID, Investor: q.InvestorID, Period: period, Query: q.Search,
+		MethodOptions: methodOptions, InvestorOptions: investorOptions, PeriodOptions: sc.periodOptions(),
+		CurrentPage: page, Pages: pageCount(total, m.cfg.PageSize), Total: total,
 	})
+}
+
+// periodFrom is the first day of a preset period ending today: the last 7,
+// 30 or 90 days, or the year so far. Anything else is no day.
+func periodFrom(preset string, today Day) Day {
+	switch preset {
+	case "7d":
+		return today.AddDays(-6)
+	case "30d":
+		return today.AddDays(-29)
+	case "90d":
+		return today.AddDays(-89)
+	case "year":
+		return Day(string(today)[:4] + "-01-01")
+	}
+	return ""
+}
+
+// withdrawalFields are the fields of one withdrawal a response carries.
+func withdrawalFields(r *WithdrawalRecord) map[string]any {
+	return map[string]any{
+		"id": r.RequestID, "invoice_id": r.InvoiceID, "investor_id": r.InvestorID, "method_id": r.MethodID,
+		"amount": r.Amount, "status": string(r.Status), "proof_id": r.ProofID,
+		"requested_at": r.RequestedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+// withdrawal is the operator's page of one withdrawal: the account as the
+// version it was declared with draws it, the holder to check, the states.
+func (m *Module) withdrawal(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	d, err := m.svc.Withdrawal(ctx.Ctx(), who, ctx.Param("id"))
+	if err != nil {
+		return err
+	}
+	if ctx.WantsJSON() {
+		out := withdrawalFields(d.Record)
+		out["holder_name"], out["holder_document"] = d.HolderName, d.HolderDocument
+		return ctx.JSON(stdhttp.StatusOK, fieldsResource(out))
+	}
+	sc, err := m.screen(ctx, who, "screen.admin_withdrawal_title", true)
+	if err != nil {
+		return err
+	}
+	methods := map[string]*PayoutMethod{}
+	method := ""
+	if d.Method != nil {
+		methods[d.Method.ID], method = d.Method, d.Method.Name
+	}
+	rows := queueRows(m.URLs(), sc.Labels, []*WithdrawalRecord{d.Record}, methods, m.cfg.Location)
+	data := AdminWithdrawalPageData{
+		Screen: sc, Row: rows[0], Details: d.Details,
+		HolderName: d.HolderName, HolderDocument: formatDocument(d.HolderDocument),
+		InvestorName: d.Investor.DisplayName(), InvestorDocument: formattedDocument(*d.Investor),
+		HolderMatches: d.HolderDocument == d.Investor.Document,
+		Period:        periodText(d.Invoice.PeriodStart, d.Invoice.PeriodEnd), Method: method,
+		Asset: d.Record.Asset, AssetAmount: d.Record.AssetAmount, Quote: d.Record.Quote, Proof: d.Record.ProofID,
+		BackURL: m.URLs().Withdrawals(), ProofKey: "any",
+	}
+	if d.Version != nil {
+		data.Schema, data.HolderMustMatch, data.ProofKey = d.Version.Schema, d.Version.Schema.HolderMustMatch, d.Version.Schema.Proof
+		data.Crypto = d.Version.Schema.Proof == "crypto_tx"
+	}
+	for _, step := range d.History {
+		data.History = append(data.History, WithdrawalHistoryRow{
+			Status: sc.Labels.T("withdrawal." + string(step.Status)), StatusKey: string(step.Status),
+			By: step.By, At: step.At.In(m.cfg.Location).Format("02/01/2006 15:04"),
+		})
+	}
+	return ctx.View(ViewAdminWithdrawalOne, data)
 }
 
 // startWithdrawal takes an investor's withdrawal to be paid.
@@ -1155,7 +1365,7 @@ func (m *Module) startWithdrawal(ctx *fhttp.Context) error {
 		return err
 	}
 	if !ctx.WantsJSON() {
-		return ctx.Redirect(m.URLs().Withdrawals())
+		return ctx.Redirect(m.URLs().Withdrawal(req.ID))
 	}
 	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
 }
@@ -1168,7 +1378,10 @@ func (m *Module) payWithdrawal(ctx *fhttp.Context) error {
 	if err := ctx.Request.ParseMultipartForm(MaxContractBytes); err != nil {
 		return validation.Errors{"receipt": {message("multipart")}}
 	}
-	in := wallet.PaymentInput{RequestID: ctx.Param("id"), EndToEndID: strings.TrimSpace(ctx.Request.FormValue("end_to_end_id"))}
+	in := WithdrawalPayment{
+		RequestID: ctx.Param("id"), ProofID: strings.TrimSpace(ctx.Request.FormValue("end_to_end_id")),
+		Asset: ctx.Request.FormValue("asset"), AssetAmount: ctx.Request.FormValue("asset_amount"), Quote: ctx.Request.FormValue("quote"),
+	}
 	file, header, err := ctx.Request.FormFile("receipt")
 	if err != nil {
 		return validation.Errors{"receipt": {message("required")}}
@@ -1177,12 +1390,13 @@ func (m *Module) payWithdrawal(ctx *fhttp.Context) error {
 	in.ReceiptName = header.Filename
 	in.ReceiptType = header.Header.Get("Content-Type")
 	who, _ := ctx.User()
-	req, err := m.svc.PayInvestorWithdrawal(ctx.Ctx(), who, in, file)
+	req, err := m.svc.PayWithdrawal(ctx.Ctx(), who, in, file)
 	if err != nil {
 		return err
 	}
 	if !ctx.WantsJSON() {
-		return ctx.Redirect(m.URLs().Withdrawals())
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.withdrawal_paid"))
+		return ctx.Redirect(m.URLs().Withdrawal(req.ID))
 	}
 	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
 }
@@ -1223,6 +1437,8 @@ func (m *Module) Migrations() []foundation.Migration {
 		createEntries{}, createCostItems{}, createCostItemProducts{},
 		createInvoices{}, createInvoiceEntries{},
 		addContractShareBase{}, addEntryPublicRef{},
+		createPayoutMethods{}, seedPayoutMethods{labels: m.Labels(m.cfg.Locale)},
+		createWithdrawalRecords{}, addEntryListingIndexes{},
 	}
 }
 
@@ -1233,6 +1449,10 @@ func (m *Module) Migrations() []foundation.Migration {
 const (
 	migrationContractShareBase = "20261024_0009_add_investor_contract_share_base"
 	migrationEntryPublicRef    = "20261024_0010_add_investor_entry_public_ref"
+	migrationPayoutMethods     = "20261024_0011_create_investor_payout_methods"
+	migrationSeedPayoutMethods = "20261024_0012_seed_investor_payout_methods"
+	migrationWithdrawalRecords = "20261024_0013_create_investor_withdrawals"
+	migrationEntryIndexes      = "20261024_0014_add_investor_entry_listing_indexes"
 )
 
 // The migration is reversible, and the assertion is here rather than discovered
@@ -1544,4 +1764,606 @@ func (createInvoiceEntries) Up(ctx context.Context, conn migrations.Connection) 
 // Down drops the table.
 func (createInvoiceEntries) Down(ctx context.Context, conn migrations.Connection) error {
 	return conn.Schema().DropIfExists(ctx, invoiceEntriesTable)
+}
+
+// The handlers of the payout accounts, the movements, the documents and the
+// payout methods. Thin like the others: read the input and who is asking,
+// ask the service, answer.
+
+// detailsOf reads an account's values from the request: the inputs named
+// DetailPrefix plus a key of a form, or the "details" object of a JSON body.
+func detailsOf(ctx *fhttp.Context) (map[string]string, error) {
+	out := map[string]string{}
+	if strings.HasPrefix(ctx.Request.Header.Get("Content-Type"), "application/json") {
+		var body struct {
+			Details map[string]string `json:"details"`
+		}
+		if err := ctx.Bind(&body); err != nil {
+			return nil, validation.Errors{"form": {message("form_unreadable")}}
+		}
+		for k, v := range body.Details {
+			out[k] = v
+		}
+		return out, nil
+	}
+	if err := ctx.Request.ParseForm(); err != nil {
+		return nil, validation.Errors{"form": {message("form_unreadable")}}
+	}
+	for name, values := range ctx.Request.PostForm {
+		if key, ok := strings.CutPrefix(name, DetailPrefix); ok && len(values) > 0 {
+			out[key] = values[len(values)-1]
+		}
+	}
+	return out, nil
+}
+
+// accountFields are the fields of an account a response carries: its masked
+// label, never the values themselves.
+func accountFields(v PayoutAccountView) map[string]any {
+	out := map[string]any{
+		"id": v.Account.ID, "kind": v.Account.Kind, "label": v.MaskedLabel, "default": v.Default,
+		"usable": v.Usable, "open_withdrawal": v.Open, "disabled": bool(v.Account.Disabled),
+	}
+	if v.Version != nil {
+		out["method_version"] = v.Version.Version
+	}
+	return out
+}
+
+// myAccounts is the investor's payout accounts, as cards.
+func (m *Module) myAccounts(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	views, err := m.svc.MyPayoutAccounts(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	if ctx.WantsJSON() {
+		items := make([]map[string]any, 0, len(views))
+		for _, v := range views {
+			items = append(items, accountFields(v))
+		}
+		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items})
+	}
+	methods, err := m.svc.PayoutMethods(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	me, err := m.svc.Mine(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	sc, err := m.screen(ctx, who, "screen.accounts_title", false)
+	if err != nil {
+		return err
+	}
+	return ctx.View(ViewAccounts, AccountsPageData{
+		Screen: sc, Accounts: accountCards(m.URLs(), sc.Labels, views), Methods: offeredMethods(m.URLs(), methods),
+		Holder: holderName(me), HolderDocument: formattedDocument(*me),
+	})
+}
+
+// accountForm draws the form of an account with one method: declaring one,
+// or replacing the account named.
+func (m *Module) accountForm(ctx *fhttp.Context, who security.Subject, methods []PayoutMethodView, me *Investor, slug string, replacing *AccountCard) error {
+	offered := offeredMethods(m.URLs(), methods)
+	var chosen *PayoutMethodView
+	for i := range methods {
+		if methods[i].Method.Slug == slug && methods[i].Method.IsOffered() && methods[i].Current != nil {
+			chosen = &methods[i]
+		}
+	}
+	if chosen == nil && replacing == nil && len(offered) > 0 && slug == "" {
+		for i := range methods {
+			if methods[i].Method.Slug == offered[0].Slug {
+				chosen = &methods[i]
+			}
+		}
+	}
+	if chosen == nil {
+		return ErrNotFound
+	}
+	title := "screen.account_new_title"
+	action := m.URLs().Accounts()
+	if replacing != nil {
+		title, action = "screen.account_replace_title", replacing.ReplaceURL
+	}
+	sc, err := m.screen(ctx, who, title, false)
+	if err != nil {
+		return err
+	}
+	return ctx.View(ViewAccountForm, AccountFormPageData{
+		Screen: sc, Method: methodOption(m.URLs(), *chosen), Methods: offered, Schema: chosen.Current.Schema,
+		Action: action, Replacing: replacing, Holder: holderName(me), HolderDocument: formattedDocument(*me),
+		BackURL: m.URLs().Accounts(),
+	})
+}
+
+// newAccount is the form that declares an account with ?method=.
+func (m *Module) newAccount(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	methods, err := m.svc.PayoutMethods(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	me, err := m.svc.Mine(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	return m.accountForm(ctx, who, methods, me, ctx.Query("method"), nil)
+}
+
+// storeAccount declares an account with the method named in "method".
+func (m *Module) storeAccount(ctx *fhttp.Context) error {
+	details, err := detailsOf(ctx)
+	if err != nil {
+		return err
+	}
+	who, _ := ctx.User()
+	view, err := m.svc.DeclarePayoutAccount(ctx.Ctx(), who, ctx.Input("method"), details)
+	if err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.account_added"))
+		return ctx.Redirect(m.URLs().Accounts())
+	}
+	return ctx.JSON(stdhttp.StatusCreated, fieldsResource(accountFields(*view)))
+}
+
+// defaultAccount makes one of the investor's accounts the default.
+func (m *Module) defaultAccount(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	view, err := m.svc.SetDefaultPayoutAccount(ctx.Ctx(), who, ctx.Param("id"))
+	if err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.account_default"))
+		return ctx.Redirect(m.URLs().Accounts())
+	}
+	return ctx.JSON(stdhttp.StatusOK, fieldsResource(accountFields(*view)))
+}
+
+// editAccount is the form that replaces one of the investor's accounts with
+// a new one of the same method.
+func (m *Module) editAccount(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	views, err := m.svc.MyPayoutAccounts(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	methods, err := m.svc.PayoutMethods(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	me, err := m.svc.Mine(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	cards := accountCards(m.URLs(), m.Labels(m.locale(ctx.Ctx())), views)
+	for i, c := range cards {
+		if c.ID == ctx.Param("id") && c.CanReplace {
+			return m.accountForm(ctx, who, methods, me, views[i].Account.Kind, &cards[i])
+		}
+	}
+	return ErrNotFound
+}
+
+// replaceAccount replaces one of the investor's accounts.
+func (m *Module) replaceAccount(ctx *fhttp.Context) error {
+	details, err := detailsOf(ctx)
+	if err != nil {
+		return err
+	}
+	who, _ := ctx.User()
+	view, err := m.svc.ReplacePayoutAccount(ctx.Ctx(), who, ctx.Param("id"), details)
+	if err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.account_replaced"))
+		return ctx.Redirect(m.URLs().Accounts())
+	}
+	return ctx.JSON(stdhttp.StatusCreated, fieldsResource(accountFields(*view)))
+}
+
+// destroyAccount removes one of the investor's accounts.
+func (m *Module) destroyAccount(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.RemovePayoutAccount(ctx.Ctx(), who, ctx.Param("id")); err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.account_removed"))
+		return ctx.Redirect(m.URLs().Accounts())
+	}
+	return ctx.Status(stdhttp.StatusNoContent)
+}
+
+// cancelWithdrawal takes back the request for one of the investor's
+// invoices.
+func (m *Module) cancelWithdrawal(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	req, err := m.svc.CancelWithdrawal(ctx.Ctx(), who, ctx.Param("id"))
+	if err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T("flash.withdrawal_cancelled"))
+		return ctx.Redirect(m.URLs().MyInvoices())
+	}
+	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
+}
+
+// movements is the entries of the investor's contracts, a page at a time:
+// ?kind=, ?product=, ?period= (an invoice, or "open"), ?q= and ?page=.
+func (m *Module) movements(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	me, err := m.svc.Mine(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	page, _ := strconv.Atoi(ctx.Query("page"))
+	q := MovementQuery{Kind: EntryKind(ctx.Query("kind")), ProductID: ctx.Query("product"), Period: ctx.Query("period"),
+		Search: ctx.Query("q"), Page: page, PerPage: m.cfg.PageSize}
+	rows, total, showCosts, err := m.svc.MovementsPage(ctx.Ctx(), who, me.ID, q)
+	if err != nil {
+		return err
+	}
+	if ctx.WantsJSON() {
+		items := make([]map[string]any, 0, len(rows))
+		for _, r := range rows {
+			item := revenueFields(r.Entry)
+			if r.Invoice != nil {
+				item["invoice_id"] = r.Invoice.ID
+			}
+			if showCosts {
+				item["fee"], item["cost"] = r.Entry.Fee, r.Cost
+			}
+			items = append(items, item)
+		}
+		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items, "total": total, "show_costs": showCosts})
+	}
+	invoices, err := m.svc.Invoices(ctx.Ctx(), who, me.ID)
+	if err != nil {
+		return err
+	}
+	contracts, err := m.svc.InvestorContracts(ctx.Ctx(), who, me.ID)
+	if err != nil {
+		return err
+	}
+	sc, err := m.screen(ctx, who, "screen.movements_title", false)
+	if err != nil {
+		return err
+	}
+	if page < 1 {
+		page = 1
+	}
+	periods := []components.SelectOption{{Value: OpenPeriod, Label: sc.Labels.T("screen.open_period")}}
+	for _, inv := range invoices {
+		periods = append(periods, components.SelectOption{Value: inv.ID, Label: periodText(inv.PeriodStart, inv.PeriodEnd)})
+	}
+	products := map[string]bool{}
+	var productOptions []components.SelectOption
+	for _, c := range contracts {
+		for _, p := range c.Products() {
+			if !products[p] {
+				products[p] = true
+				productOptions = append(productOptions, components.SelectOption{Value: p, Label: p})
+			}
+		}
+	}
+	kinds := sc.KindOptions()
+	if !showCosts {
+		kinds = sc.RevenueKindOptions()
+	}
+	out := make([]MovementRow, 0, len(rows))
+	for _, r := range rows {
+		row := MovementRow{
+			ID: r.Entry.ID, Day: dayText(r.Entry.OccurredOn), Kind: sc.Labels.Kind(r.Entry.Kind), Product: r.Entry.ProductID,
+			PublicRef: r.Entry.PublicReference(), Gross: brl(r.Entry.Gross), GrossSort: sortCents(r.Entry.Gross),
+			Period: sc.Labels.T("screen.open_period"),
+		}
+		if r.Invoice != nil {
+			row.Period = periodText(r.Invoice.PeriodStart, r.Invoice.PeriodEnd)
+		}
+		if showCosts {
+			row.Fee = brl(r.Entry.Fee)
+			row.Cost = "—"
+			if r.Invoice != nil {
+				row.Cost = brl(r.Cost)
+			}
+		}
+		out = append(out, row)
+	}
+	return ctx.View(ViewMovements, MovementsPageData{
+		Screen: sc, Rows: out, Query: q.Search, Kind: string(q.Kind), Product: q.ProductID, Period: q.Period,
+		KindOptions: kinds, ProductOptions: productOptions, PeriodOptions: periods,
+		CurrentPage: page, Pages: pageCount(total, m.cfg.PageSize), Total: total, URL: m.URLs().Movements(), ShowCosts: showCosts,
+	})
+}
+
+// documents is the investor's signed contracts, receipts and reports.
+func (m *Module) documents(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	me, err := m.svc.Mine(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	contracts, err := m.svc.InvestorContracts(ctx.Ctx(), who, me.ID)
+	if err != nil {
+		return err
+	}
+	invoices, err := m.svc.InvoiceViews(ctx.Ctx(), who, me.ID)
+	if err != nil {
+		return err
+	}
+	sc, err := m.screen(ctx, who, "screen.documents_title", false)
+	if err != nil {
+		return err
+	}
+	u := m.URLs()
+	files := contractDocuments(u, sc.Labels, contracts)
+	var receipts []DocumentRow
+	for _, v := range invoices {
+		if v.Withdrawal != nil && v.Withdrawal.Status == wallet.WithdrawalPaid && v.Withdrawal.ReceiptKey != "" {
+			receipts = append(receipts, DocumentRow{
+				Name: sc.Labels.line("screen.receipt_document", map[string]any{"period": periodText(v.Invoice.PeriodStart, v.Invoice.PeriodEnd)}),
+				Kind: sc.Labels.T("field.receipt"), URL: u.Receipt(v.Invoice.ID),
+			})
+		}
+	}
+	months, years := reportLinks(u.MyReports(), contracts, m.svc.now().In(m.cfg.Location))
+	return ctx.View(ViewDocuments, DocumentsPageData{Screen: sc, Contracts: files, Receipts: receipts, ReportMonths: months, ReportYears: years})
+}
+
+// payoutMethods is the admin's list of payout methods.
+func (m *Module) payoutMethods(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	views, err := m.svc.PayoutMethods(ctx.Ctx(), who)
+	if err != nil {
+		return err
+	}
+	if ctx.WantsJSON() {
+		items := make([]map[string]any, 0, len(views))
+		for _, v := range views {
+			items = append(items, map[string]any{"id": v.Method.ID, "slug": v.Method.Slug, "name": v.Method.Name,
+				"status": string(v.Method.Status), "current_version": v.Method.CurrentVersion, "accounts": v.Accounts})
+		}
+		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items})
+	}
+	sc, err := m.screen(ctx, who, "screen.payout_methods_title", true)
+	if err != nil {
+		return err
+	}
+	rows := make([]PayoutMethodRow, 0, len(views))
+	for _, v := range views {
+		rows = append(rows, methodRow(m.URLs(), sc.Labels, v))
+	}
+	return ctx.View(ViewAdminPayoutMethods, AdminPayoutMethodsPageData{Screen: sc, Rows: rows, StoreURL: m.URLs().PayoutMethods()})
+}
+
+// methodRequest reads what the admin writes about a method itself.
+func methodRequest(ctx *fhttp.Context) PayoutMethodRequest {
+	position, _ := strconv.Atoi(ctx.Input("position"))
+	return PayoutMethodRequest{Slug: ctx.Input("slug"), Name: ctx.Input("name"), Description: ctx.Input("description"),
+		Icon: ctx.Input("icon"), Position: position}
+}
+
+// storePayoutMethod registers a method as a draft.
+func (m *Module) storePayoutMethod(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	method, err := m.svc.CreatePayoutMethod(ctx.Ctx(), who, methodRequest(ctx))
+	if err != nil {
+		return err
+	}
+	if !ctx.WantsJSON() {
+		return ctx.Redirect(m.URLs().PayoutMethod(method.ID))
+	}
+	return ctx.JSON(stdhttp.StatusCreated, fieldsResource{"id": method.ID, "slug": method.Slug, "status": string(method.Status)})
+}
+
+// payoutMethod is the builder of one method: ?field= opens a field's form,
+// ?type= the form of a field of that type to add.
+func (m *Module) payoutMethod(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	view, err := m.svc.PayoutMethod(ctx.Ctx(), who, ctx.Param("id"))
+	if err != nil {
+		return err
+	}
+	preview, err := m.svc.PreviewPublication(ctx.Ctx(), who, view.Method.ID)
+	if err != nil {
+		return err
+	}
+	impact, err := m.svc.PayoutMethodImpact(ctx.Ctx(), who, view.Method.ID)
+	if err != nil {
+		return err
+	}
+	if ctx.WantsJSON() {
+		out := map[string]any{"id": view.Method.ID, "slug": view.Method.Slug, "status": string(view.Method.Status),
+			"current_version": view.Method.CurrentVersion, "accounts": view.Accounts}
+		if view.Draft != nil {
+			out["draft"] = view.Draft.Schema
+		}
+		return ctx.JSON(stdhttp.StatusOK, fieldsResource(out))
+	}
+	sc, err := m.screen(ctx, who, "screen.payout_method_title", true)
+	if err != nil {
+		return err
+	}
+	u := m.URLs()
+	schema := Schema{Fields: []Field{}, Proof: "any"}
+	switch {
+	case view.Draft != nil:
+		schema = view.Draft.Schema
+	case view.Current != nil:
+		schema = view.Current.Schema
+	}
+	fields := builderFields(u, sc.Labels, view.Method.ID, schema)
+	data := AdminPayoutMethodPageData{
+		Screen: sc, Method: methodRow(u, sc.Labels, *view), Fields: fields, Draft: schema,
+		NewType: ctx.Query("type"), HolderMustMatch: schema.HolderMustMatch, Proof: schema.Proof,
+		LabelPrefix: schema.Label.Prefix, LabelFields: schema.Label.Fields,
+		Changes: changeRows(sc.Labels, preview.Changes), Accounts: view.Accounts, Investors: view.Investors,
+		OpenWithdrawals: impact.OpenWithdrawals, Versions: versionRows(*view, m.cfg.Location),
+		HasDraft: view.Draft != nil, Active: view.Method.Status == MethodActive,
+		CanActivate: view.Method.Status != MethodActive && view.Method.CurrentVersion > 0,
+		URL:         u.PayoutMethod(view.Method.ID), UpdateURL: u.PayoutMethod(view.Method.ID), FieldsURL: u.MethodFields(view.Method.ID),
+		RulesURL: u.MethodRules(view.Method.ID), PublishURL: u.PublishMethod(view.Method.ID), ActivationURL: u.MethodActivation(view.Method.ID),
+	}
+	for _, r := range preview.Rules {
+		data.Rules = append(data.Rules, sc.Labels.T("builder.rule_"+r))
+	}
+	data.Problems = sc.Labels.Summary(sc.Labels.Errors(preview.Problems))
+	data.CanPublish = view.Draft != nil && len(preview.Problems) == 0
+	if key := ctx.Query("field"); key != "" {
+		for i := range fields {
+			if fields[i].Key == key {
+				data.Editing = &fields[i]
+			}
+		}
+	}
+	if data.NewType != "" {
+		if _, ok := FieldTypeOf(data.NewType); !ok {
+			data.NewType = ""
+		}
+	}
+	return ctx.View(ViewAdminPayoutMethod, data)
+}
+
+// updatePayoutMethod changes what a method says about itself.
+func (m *Module) updatePayoutMethod(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	method, err := m.svc.UpdatePayoutMethod(ctx.Ctx(), who, ctx.Param("id"), methodRequest(ctx))
+	if err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, method.ID, "flash.method_saved")
+}
+
+// backToMethod answers an act of the builder: the builder again, or the
+// method's id.
+func (m *Module) backToMethod(ctx *fhttp.Context, id, flash string) error {
+	if !ctx.WantsJSON() {
+		ctx.With("status", m.Labels(m.locale(ctx.Ctx())).T(flash))
+		return ctx.Redirect(m.URLs().PayoutMethod(id))
+	}
+	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": id})
+}
+
+// fieldOf reads a field of the builder's form. The options are one per
+// line, "value = label"; the parameters are the type's.
+func fieldOf(ctx *fhttp.Context) Field {
+	f := Field{
+		Key: ctx.Input("key"), Type: ctx.Input("type"), Label: ctx.Input("label"), Help: ctx.Input("help"),
+		Placeholder: ctx.Input("placeholder"), Group: ctx.Input("group"),
+		Required: ctx.Input("required") == "1", MaskedInLists: ctx.Input("masked_in_lists") == "1", Copyable: ctx.Input("copyable") == "1",
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(ctx.Input("options"), "\r\n", "\n"), "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		value, label, ok := strings.Cut(line, "=")
+		if !ok {
+			label = value
+		}
+		f.Options = append(f.Options, FieldOption{Value: strings.TrimSpace(value), Label: strings.TrimSpace(label)})
+	}
+	if field := strings.TrimSpace(ctx.Input("visible_field")); field != "" {
+		var in []string
+		for _, v := range strings.Split(ctx.Input("visible_in"), ",") {
+			if v = strings.TrimSpace(v); v != "" {
+				in = append(in, v)
+			}
+		}
+		f.VisibleWhen = &VisibleWhen{Field: field, In: in}
+	}
+	f.Validator.MinLength, _ = strconv.Atoi(ctx.Input("min_length"))
+	f.Validator.MaxLength, _ = strconv.Atoi(ctx.Input("max_length"))
+	if v, err := strconv.ParseInt(strings.TrimSpace(ctx.Input("min")), 10, 64); err == nil {
+		f.Validator.Min = &v
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(ctx.Input("max")), 10, 64); err == nil {
+		f.Validator.Max = &v
+	}
+	f.Validator.Pattern = ctx.Input("pattern")
+	f.Validator.Sibling = ctx.Input("sibling")
+	return f
+}
+
+// storeField adds a field to a method's draft.
+func (m *Module) storeField(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.AddPayoutField(ctx.Ctx(), who, ctx.Param("id"), fieldOf(ctx)); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.field_added")
+}
+
+// updateField changes a field of a method's draft.
+func (m *Module) updateField(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.UpdatePayoutField(ctx.Ctx(), who, ctx.Param("id"), ctx.Param("key"), fieldOf(ctx)); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.field_saved")
+}
+
+// destroyField removes a field of a method's draft.
+func (m *Module) destroyField(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.RemovePayoutField(ctx.Ctx(), who, ctx.Param("id"), ctx.Param("key")); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.field_removed")
+}
+
+// moveField moves a field of a method's draft up or down.
+func (m *Module) moveField(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.MovePayoutField(ctx.Ctx(), who, ctx.Param("id"), ctx.Param("key"), ctx.Input("direction")); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.field_moved")
+}
+
+// updateRules sets the rules of a method's draft.
+func (m *Module) updateRules(ctx *fhttp.Context) error {
+	if err := ctx.Request.ParseForm(); err != nil && !ctx.WantsJSON() {
+		return validation.Errors{"form": {message("form_unreadable")}}
+	}
+	who, _ := ctx.User()
+	in := PayoutRules{HolderMustMatch: ctx.Input("holder_must_match") == "1", Proof: ctx.Input("proof"),
+		LabelPrefix: ctx.Input("label_prefix"), LabelFields: splitProducts(ctx.Request.PostForm["label_fields"])}
+	if _, err := m.svc.SetPayoutRules(ctx.Ctx(), who, ctx.Param("id"), in); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.rules_saved")
+}
+
+// publishMethod publishes a method's draft.
+func (m *Module) publishMethod(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.PublishPayoutMethod(ctx.Ctx(), who, ctx.Param("id")); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.method_published")
+}
+
+// activateMethod offers a method to the investors.
+func (m *Module) activateMethod(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.ActivatePayoutMethod(ctx.Ctx(), who, ctx.Param("id")); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.method_activated")
+}
+
+// deactivateMethod stops offering a method.
+func (m *Module) deactivateMethod(ctx *fhttp.Context) error {
+	who, _ := ctx.User()
+	if _, err := m.svc.DeactivatePayoutMethod(ctx.Ctx(), who, ctx.Param("id")); err != nil {
+		return err
+	}
+	return m.backToMethod(ctx, ctx.Param("id"), "flash.method_deactivated")
 }

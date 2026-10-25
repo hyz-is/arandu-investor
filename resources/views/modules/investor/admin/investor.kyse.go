@@ -87,6 +87,27 @@ func costsVisibility(data InvestorData, c investor.ContractRow) string {
 	return data.Labels.T("screen.costs_hidden")
 }
 
+// accountsTable is the investor's payout accounts, which the admin reads.
+func accountsTable(data InvestorData) components.DataTableProps {
+	rows := make([]components.TableRow, 0, len(data.Accounts))
+	for _, a := range data.Accounts {
+		rows = append(rows, components.TableRow{Key: a.ID, Cells: []components.TableCell{
+			{Text: a.Method}, {Text: a.Label}, {Text: "v" + strconv.Itoa(a.Version)},
+			{HTML: components.Badge(components.BadgeProps{Label: a.Status, Variant: badgeFor(a.StatusKey)})},
+		}})
+	}
+	return components.DataTableProps{
+		ID: "investor-admin-accounts", Label: data.Labels.T("screen.accounts_title"), Lines: data.TableLines(), Complete: true,
+		Columns: []components.TableColumn{
+			{Label: data.Labels.T("field.payout_kind"), Key: "method"},
+			{Label: data.Labels.T("field.account"), Key: "label"},
+			{Label: data.Labels.T("field.version"), Key: "version"},
+			{Label: data.Labels.T("field.status"), Key: "status"},
+		},
+		Rows: rows, Empty: components.EmptyProps{Title: data.Labels.T("screen.accounts_empty")},
+	}
+}
+
 func invoicesTable(data InvestorData) components.DataTableProps {
 	rows := make([]components.TableRow, 0, len(data.Invoices))
 	for _, i := range data.Invoices {
@@ -178,6 +199,12 @@ func reportLinks(data InvestorData) []components.LinkProps {
 	</header>
 
 	<div class="mt-8">{!! components.DataTable(contractsTable(.)) !!}</div>
+
+	<div class="mt-8">
+		<h2 class="text-lg font-semibold">{{ .Labels.T("screen.accounts_title") }}</h2>
+		<p class="text-muted-foreground mt-1 text-sm">{{ .Labels.T("screen.admin_accounts_lead") }}</p>
+		{!! components.DataTable(accountsTable(.)) !!}
+	</div>
 
 	<div class="mt-8 grid gap-6 lg:grid-cols-2">
 		<form class="card grid content-start gap-3 p-5" method="post" action="{{ .ContractStoreURL }}" enctype="multipart/form-data">

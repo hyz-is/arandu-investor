@@ -21,9 +21,41 @@ views with `aru vendor:publish --tag=view` (compare, then `--apply`) and run
 - The statement's JSON lines carry `public_ref` instead of `description` and
   `external_ref`; a published statement view that drew `r.Description`
   draws nothing there now and draws `r.PublicRef` instead.
+- `aru migrate` creates `investor_payout_methods`,
+  `investor_payout_method_versions`, `investor_payout_account_links` and
+  `investor_withdrawals`, seeds PIX and TED (active) and Crypto (draft) for
+  every tenant that has investors, in the language of `Config.Locale`, and
+  links every `pix` and `bank` account in arandu-wallet to PIX v1 or TED v1,
+  the most recent enabled one as the default. Check it with
+  `SELECT kind, COUNT(*) FROM wallet_payout_accounts GROUP BY kind` against
+  `SELECT COUNT(*) FROM investor_payout_account_links`.
+- Obsolete, still answering in this version: `POST Prefix + Me +
+  PayoutAccounts` (`investor.me.payout_accounts.store`) with `kind=bank` or
+  the PIX fields, and `AddPixAccount` / `AddBankAccount`. Post to
+  `investor.me.accounts.store` with `method=<slug>` and `detail_<key>` inputs,
+  or call `DeclarePayoutAccount`.
+- Paying a PIX now needs its real end-to-end identifier (E + 31 letters and
+  digits); a TED needs its control number. An identifier that does not match
+  the method's pattern is refused under `end_to_end_id`.
+- Paying, taking and rejecting ask for `WithdrawalsOperate`: the admin who is
+  also arandu-wallet's operator (`wallet.operator`). Give both to the finance
+  group in arandu-permission.
+- `InvestorService.Withdrawals` is gone: call `WithdrawalQueue`.
+- The queue reads `investor_withdrawals`. A withdrawal operated through
+  arandu-wallet's own routes reaches it the next time the queue or the
+  withdrawal is read here, from the 200 latest requests the wallet answers.
 - Views to merge into published copies: `statement`, `projection`,
-  `dashboard` and `admin/investor` (`.ShowCosts`, `.Contract.Terms`,
-  `statementKinds`, the `share_base` select and the `show_costs` checkbox).
+  `dashboard`, `admin/investor`, `admin/entries` and `admin/withdrawals`
+  (rewritten as a server-side table); new: `accounts`, `account-form`,
+  `invoices`, `movements`, `contracts`, `documents`,
+  `admin/payout-methods`, `admin/payout-method` and `admin/withdrawal`.
+  `aru vendor:publish --tag=view` lists them; publish the new ones with
+  `--apply`, merge the changed ones by hand, then `aru view:build`.
+- The field type `crypto_address` (bech32, base58check, EIP-55 checksums)
+  the specification named is not in the catalogue: validating a crypto
+  address is a reusable capability no module of the ecosystem owns yet. The
+  seeded Crypto method draws the address as text, up to 128 characters,
+  until that owner exists.
 
 ## v0.3.0
 

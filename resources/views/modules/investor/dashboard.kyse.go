@@ -189,6 +189,14 @@ func hasWithdrawable(data DashboardData) bool {
 		<p class="text-muted-foreground max-w-prose text-sm">{{ .Labels.T("screen.dashboard_lead") }}</p>
 	</header>
 
+	<nav class="mt-6 flex flex-wrap gap-2" aria-label="{{ .Labels.T("screen.dashboard_title") }}">
+		<a class="btn" data-variant="outline" data-size="sm" href="{{ .URLs.MyInvoices() }}">{{ .Labels.T("screen.invoices_page_title") }}</a>
+		<a class="btn" data-variant="outline" data-size="sm" href="{{ .URLs.Movements() }}">{{ .Labels.T("screen.movements_title") }}</a>
+		<a class="btn" data-variant="outline" data-size="sm" href="{{ .URLs.Accounts() }}">{{ .Labels.T("screen.accounts_title") }}</a>
+		<a class="btn" data-variant="outline" data-size="sm" href="{{ .URLs.MyContracts() }}">{{ .Labels.T("screen.contracts_title") }}</a>
+		<a class="btn" data-variant="outline" data-size="sm" href="{{ .URLs.Documents() }}">{{ .Labels.T("screen.documents_title") }}</a>
+	</nav>
+
 	<dl class="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 		<div class="card p-4">
 			<dt class="text-muted-foreground text-xs">{{ .Labels.T("screen.available") }}</dt>
@@ -212,7 +220,7 @@ func hasWithdrawable(data DashboardData) bool {
 		<h2 class="text-lg font-semibold">{{ .Labels.T("screen.withdraw_title") }}</h2>
 		<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.withdraw_lead") }}</p>
 		@if(hasWithdrawable(.) && len(.Accounts) == 0)
-			<p class="mt-3 text-sm"><a class="underline underline-offset-4" href="#contas">{{ .Labels.T("control.no_account") }}</a></p>
+			<p class="mt-3 text-sm"><a class="underline underline-offset-4" href="{{ .URLs.Accounts() }}">{{ .Labels.T("control.no_account") }}</a></p>
 		@endif
 		{!! components.DataTable(withdrawableTable(.)) !!}
 	</div>
@@ -228,43 +236,7 @@ func hasWithdrawable(data DashboardData) bool {
 		<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.accounts_lead") }}</p>
 		{!! components.DataTable(accountsTable(.)) !!}
 
-		<div class="mt-6 grid gap-6 lg:grid-cols-2">
-			<form class="card grid content-start gap-3 p-5" method="post" action="{{ .PayoutAccountsURL }}">
-				@csrf
-				<input type="hidden" name="kind" value="pix">
-				<h3 class="text-base font-semibold">{{ .Labels.T("control.add_pix") }}</h3>
-				{!! components.Select(components.SelectProps{
-					Name: "pix_key_type", Label: .Labels.T("field.pix_key_type"),
-					Options: .PixKeyOptions(), Required: true, Page: .Form(),
-				}) !!}
-				{!! components.Field(components.FieldProps{
-					Name: "pix_key", Label: .Labels.T("field.pix_key"), Required: true, Page: .Form(),
-				}) !!}
-				<div>{!! components.Button(components.ButtonProps{Label: .Labels.T("control.save"), Type: "submit", Variant: "outline"}) !!}</div>
-			</form>
-
-			<form class="card grid content-start gap-3 p-5" method="post" action="{{ .PayoutAccountsURL }}">
-				@csrf
-				<input type="hidden" name="kind" value="bank">
-				<h3 class="text-base font-semibold">{{ .Labels.T("control.add_bank") }}</h3>
-				{!! components.Field(components.FieldProps{
-					Name: "bank", Label: .Labels.T("field.bank"), Required: true, Page: .Form(),
-				}) !!}
-				<div class="grid gap-3 sm:grid-cols-2">
-					{!! components.Field(components.FieldProps{
-						Name: "branch", Label: .Labels.T("field.branch"), Required: true, Page: .Form(),
-					}) !!}
-					{!! components.Field(components.FieldProps{
-						Name: "account_number", Label: .Labels.T("field.account_number"), Required: true, Page: .Form(),
-					}) !!}
-				</div>
-				{!! components.Select(components.SelectProps{
-					Name: "account_type", Label: .Labels.T("field.account_type"),
-					Options: .BankAccountTypeOptions(), Required: true, Page: .Form(),
-				}) !!}
-				<div>{!! components.Button(components.ButtonProps{Label: .Labels.T("control.save"), Type: "submit", Variant: "outline"}) !!}</div>
-			</form>
-		</div>
+		<p class="mt-4"><a class="btn" data-size="sm" href="{{ .URLs.Accounts() }}#nova-conta">{{ .Labels.T("control.add_account") }}</a></p>
 	</div>
 
 	<div class="mt-10">

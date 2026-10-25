@@ -9,6 +9,7 @@ import (
 	"github.com/arandu-io/framework/foundation"
 	fview "github.com/arandu-io/framework/view"
 	hview "github.com/arandu-io/hesape/view"
+	"github.com/arandu-io/kyse/components"
 )
 
 // The view sources this package hands to the project that installs it.
@@ -312,7 +313,12 @@ type InvoiceRow struct {
 
 // AccountOption is one payout account a withdrawal can be paid into: its
 // label, and its kind, PayoutPix or PayoutBank.
-type AccountOption struct{ ID, Label, Kind string }
+type AccountOption struct {
+	ID, Label, Kind string
+	// Default says the account is the investor's default, which a form
+	// offers first.
+	Default bool
+}
 
 // DashboardPageData is the investor's own panel.
 type DashboardPageData struct {
@@ -396,6 +402,9 @@ type AdminInvestorsPageData struct {
 // AdminInvestorPageData is one investor, for the admin.
 type AdminInvestorPageData struct {
 	Screen
+	// Accounts are the investor's payout accounts, which the admin reads and
+	// does not change.
+	Accounts                       []AccountCard
 	Investor                       InvestorRow
 	LegalName, LegalRepresentative string
 	Contracts                      []ContractRow
@@ -430,8 +439,12 @@ type EntryRow struct {
 // AdminEntriesPageData is the admin's books, a page at a time.
 type AdminEntriesPageData struct {
 	Screen
-	Rows                              []EntryRow
-	Query, Kind, Sort, Dir            string
+	Rows                   []EntryRow
+	Query, Kind, Sort, Dir string
+	// Product, Source and Period are the facets chosen, with the options of
+	// the last two.
+	Product, Source, Period           string
+	SourceOptions, PeriodOptions      []components.SelectOption
 	CurrentPage, Pages, Total         int
 	URL, StoreURL, CloseDueURL, Today string
 }
@@ -441,12 +454,24 @@ type WithdrawalRow struct {
 	ID, Investor, Amount, Account, Status, StatusKey, RequestedAt, Reason string
 	Open, Processing, Paid                                                bool
 	ProcessURL, PayURL, RejectURL, ReceiptURL                             string
+	// Document is the investor's, Method the account's, ProofID the
+	// payment's identifier once paid, and URL the withdrawal's own page.
+	Document, Method, ProofID, URL string
 }
 
-// AdminWithdrawalsPageData is the queue of investors' withdrawals.
+// AdminWithdrawalsPageData is the queue of investors' withdrawals, a page at
+// a time, filtered, searched and ordered on the server.
 type AdminWithdrawalsPageData struct {
 	Screen
-	Rows   []WithdrawalRow
-	Status string
-	URL    string
+	Rows []WithdrawalRow
+	// Status is the first status chosen, kept for a published view that
+	// still reads it; Statuses are every one chosen.
+	Status   string
+	Statuses []string
+	URL      string
+	// Method, Investor and Period are the facets chosen; Query is what was
+	// searched for.
+	Method, Investor, Period, Query               string
+	MethodOptions, InvestorOptions, PeriodOptions []components.SelectOption
+	CurrentPage, Pages, Total                     int
 }

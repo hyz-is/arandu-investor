@@ -48,14 +48,14 @@ func TestTheOperatorPaysAnInvestorsWithdrawalFromTheQueue(t *testing.T) {
 		t.Fatalf("asking for the invoice: %v", err)
 	}
 
-	queue, err := w.svc.Withdrawals(ctx, admin(), wallet.WithdrawalRequested)
-	if err != nil || len(queue) != 1 {
-		t.Fatalf("the queue holds %d, %v; want Ana's request", len(queue), err)
+	queue, total, err := w.svc.WithdrawalQueue(ctx, admin(), investor.WithdrawalQuery{Statuses: []wallet.WithdrawalStatus{wallet.WithdrawalRequested}})
+	if err != nil || len(queue) != 1 || total != 1 {
+		t.Fatalf("the queue holds %d of %d, %v; want Ana's request", len(queue), total, err)
 	}
-	if queue[0].Invoice.ID != invoice.ID || queue[0].Investor.ID != ana.ID {
+	if queue[0].InvoiceID != invoice.ID || queue[0].InvestorID != ana.ID {
 		t.Fatalf("the queue row is %+v", queue[0])
 	}
-	if _, err := w.svc.Withdrawals(ctx, user("user-ana"), ""); !errors.Is(err, security.ErrForbidden) {
+	if _, _, err := w.svc.WithdrawalQueue(ctx, user("user-ana"), investor.WithdrawalQuery{}); !errors.Is(err, security.ErrForbidden) {
 		t.Fatalf("the investor read the operator's queue: %v", err)
 	}
 	if _, err := w.svc.StartPaying(ctx, user("user-ana"), view.Withdrawal.ID); !errors.Is(err, security.ErrForbidden) {
@@ -66,7 +66,7 @@ func TestTheOperatorPaysAnInvestorsWithdrawalFromTheQueue(t *testing.T) {
 		t.Fatalf("taking the withdrawal: %v", err)
 	}
 	paid, err := w.svc.PayInvestorWithdrawal(ctx, admin(), wallet.PaymentInput{
-		RequestID: view.Withdrawal.ID, EndToEndID: "E00000000202610201200", ReceiptName: "pix.pdf", ReceiptType: "application/pdf",
+		RequestID: view.Withdrawal.ID, EndToEndID: "E00000000202610201200ABCDEFGHIJK", ReceiptName: "pix.pdf", ReceiptType: "application/pdf",
 	}, strings.NewReader("%PDF pix"))
 	if err != nil || paid.Status != wallet.WithdrawalPaid {
 		t.Fatalf("paying: %v, %v", paid, err)

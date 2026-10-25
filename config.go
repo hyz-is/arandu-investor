@@ -182,6 +182,19 @@ type Paths struct {
 	Admin, Investors, Suspension, Amendments         string
 	Closings, Due, Entries, Reversal, End            string
 	Withdrawals, Processing, Payment, Rejection      string
+
+	// The investor's accounts (Accounts, with New, Default and Replacement
+	// below one), movements, documents, and the cancellation of a
+	// withdrawal under Invoices + /{id}.
+	Accounts, New, Default, Replacement string
+	Movements, Documents, Cancellation  string
+	// The admin's payout methods (PayoutMethods, with Fields, Move, Rules,
+	// Publication and Activation below one) and integrations (Integrations,
+	// with Secret, Calls and Reprocessing below one), and where the internal
+	// API's receiver is mounted under Prefix (Ingest).
+	PayoutMethods, Fields, Move, Rules                string
+	Publication, Activation                           string
+	Integrations, Secret, Calls, Reprocessing, Ingest string
 }
 
 // DefaultPaths are the English segments, the addresses of earlier releases.
@@ -192,6 +205,11 @@ var DefaultPaths = Paths{
 	Admin: "/admin", Investors: "/investors", Suspension: "/suspension", Amendments: "/amendments",
 	Closings: "/closings", Due: "/due", Entries: "/entries", Reversal: "/reversal", End: "/end",
 	Withdrawals: "/withdrawals", Processing: "/processing", Payment: "/payment", Rejection: "/rejection",
+	Accounts: "/accounts", New: "/new", Default: "/default", Replacement: "/replacement",
+	Movements: "/movements", Documents: "/documents", Cancellation: "/cancellation",
+	PayoutMethods: "/payout-methods", Fields: "/fields", Move: "/move", Rules: "/rules",
+	Publication: "/publication", Activation: "/activation",
+	Integrations: "/integrations", Secret: "/secret", Calls: "/calls", Reprocessing: "/reprocessing", Ingest: "/ingest",
 }
 
 // PortuguesePaths are the segments in Brazilian Portuguese, for an
@@ -205,6 +223,11 @@ var PortuguesePaths = Paths{
 	Admin: "/admin", Investors: "/investidores", Suspension: "/suspensao", Amendments: "/aditivos",
 	Closings: "/fechamentos", Due: "/vencidos", Entries: "/lancamentos", Reversal: "/estorno", End: "/encerramento",
 	Withdrawals: "/saques", Processing: "/em-pagamento", Payment: "/pagamento", Rejection: "/recusa",
+	Accounts: "/contas", New: "/nova", Default: "/padrao", Replacement: "/substituicao",
+	Movements: "/movimentacoes", Documents: "/documentos", Cancellation: "/cancelamento",
+	PayoutMethods: "/metodos-de-recebimento", Fields: "/campos", Move: "/posicao", Rules: "/regras",
+	Publication: "/publicacao", Activation: "/ativacao",
+	Integrations: "/integracoes", Secret: "/segredo", Calls: "/chamadas", Reprocessing: "/reprocessamento", Ingest: "/lancamentos-externos",
 }
 
 // fields are the segments with their names, for validating and filling them.
@@ -223,6 +246,12 @@ func (p *Paths) fields() []struct {
 		{"Amendments", &p.Amendments}, {"Closings", &p.Closings}, {"Due", &p.Due}, {"Entries", &p.Entries},
 		{"Reversal", &p.Reversal}, {"End", &p.End}, {"Withdrawals", &p.Withdrawals},
 		{"Processing", &p.Processing}, {"Payment", &p.Payment}, {"Rejection", &p.Rejection},
+		{"Accounts", &p.Accounts}, {"New", &p.New}, {"Default", &p.Default}, {"Replacement", &p.Replacement},
+		{"Movements", &p.Movements}, {"Documents", &p.Documents}, {"Cancellation", &p.Cancellation},
+		{"PayoutMethods", &p.PayoutMethods}, {"Fields", &p.Fields}, {"Move", &p.Move}, {"Rules", &p.Rules},
+		{"Publication", &p.Publication}, {"Activation", &p.Activation},
+		{"Integrations", &p.Integrations}, {"Secret", &p.Secret}, {"Calls", &p.Calls},
+		{"Reprocessing", &p.Reprocessing}, {"Ingest", &p.Ingest},
 	}
 }
 

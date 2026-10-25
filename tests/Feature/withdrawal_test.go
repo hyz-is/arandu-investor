@@ -63,7 +63,7 @@ func TestAnInvoiceIsWithdrawnWholeThroughTheWallet(t *testing.T) {
 
 	// The operator pays it, with the receipt.
 	if _, err := w.wallets.PayWithdrawal(ctx, admin(), wallet.PaymentInput{
-		RequestID: view.Withdrawal.ID, EndToEndID: "E00000000202610201200", ReceiptName: "pix.pdf", ReceiptType: "application/pdf",
+		RequestID: view.Withdrawal.ID, EndToEndID: "E00000000202610201200ABCDEFGHIJK", ReceiptName: "pix.pdf", ReceiptType: "application/pdf",
 	}, strings.NewReader("%PDF pix")); err != nil {
 		t.Fatalf("paying: %v", err)
 	}

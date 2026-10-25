@@ -2,7 +2,7 @@ package investor
 
 import (
 	"context"
-	"io"
+	"errors"
 	"slices"
 	"strings"
 
@@ -94,97 +94,84 @@ func holderName(me *Investor) string {
 // AddPixAccount declares a PIX key the investor who is asking is paid into,
 // in the name and the document of their registration: an investor is paid
 // into an account of their own, never a third party's.
+//
+// Deprecated: it is DeclarePayoutAccount with the method MethodPix and the
+// values {"key_type", "key"}, kept so code written for earlier releases
+// keeps working. A refusal is keyed by the inputs earlier releases named,
+// pix_key_type and pix_key.
 func (s *InvestorService) AddPixAccount(ctx context.Context, actor security.Subject, keyType, key string) (*wallet.PayoutAccount, error) {
-	g, err := security.Authorize(ctx, s.policy, actor, ReportsView, Investor{})
+	g, err := security.Authorize(ctx, s.policy, actor, PayoutAccountsManage, Investor{})
 	if err != nil {
 		return nil, err
 	}
-	me, err := Investors(s.db).Where("user_id", "=", actor.ID).First(ctx, g)
+	if _, err := s.ownerByUser(ctx, g, actor, PayoutAccountsManage, Investors(s.db).Where("user_id", "=", actor.ID)); err != nil {
+		return nil, err
+	}
+	view, err := s.DeclarePayoutAccount(ctx, actor, MethodPix, map[string]string{"key_type": keyType, "key": key})
 	if err != nil {
-		return nil, err
+		return nil, renameRefusals(err, map[string]string{"key_type": "pix_key_type", "key": "pix_key"})
 	}
-	if me == nil {
-		return nil, ErrNotFound
-	}
-	if _, err := security.Authorize(ctx, s.policy, actor, ReportsView, *me); err != nil {
-		return nil, err
-	}
-	key = strings.TrimSpace(key)
-	errs := validation.Errors{}
-	validation.Required(errs, "pix_key", key)
-	validation.MaxLen(errs, "pix_key", key, maxNameLen)
-	if !slices.Contains(PixKeyTypes, keyType) {
-		errs.Add("pix_key_type", message("one_of", translation.Replace{"options": strings.Join(PixKeyTypes, ", ")}))
-	}
-	if errs.Any() {
-		return nil, errs
-	}
-	account, err := s.wallets.AddPayoutAccount(ctx, actor, wallet.PayoutAccountRequest{
-		HolderID:       me.UserID,
-		Kind:           PayoutPix,
-		Label:          "PIX " + key,
-		Details:        wallet.Meta{"key_type": keyType, "key": key},
-		HolderName:     holderName(me),
-		HolderDocument: me.Document,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := s.record(ctx, g, actor, EventPayoutAccountAdded, "investor", me.ID, map[string]any{"account_id": account.ID, "kind": account.Kind, "label": account.Label}); err != nil {
-		return nil, err
-	}
-	return account, nil
+	return view.Account, nil
 }
 
 // AddBankAccount declares a bank account the investor who is asking is paid
 // into, in the name and the document of their registration, as AddPixAccount
 // does for a PIX key.
+//
+// Deprecated: it is DeclarePayoutAccount with the method MethodTED and the
+// values {"bank", "branch", "account_number", "account_type"}.
 func (s *InvestorService) AddBankAccount(ctx context.Context, actor security.Subject, in BankAccountRequest) (*wallet.PayoutAccount, error) {
-	g, err := security.Authorize(ctx, s.policy, actor, ReportsView, Investor{})
+	g, err := security.Authorize(ctx, s.policy, actor, PayoutAccountsManage, Investor{})
 	if err != nil {
 		return nil, err
 	}
-	me, err := Investors(s.db).Where("user_id", "=", actor.ID).First(ctx, g)
-	if err != nil {
+	if _, err := s.ownerByUser(ctx, g, actor, PayoutAccountsManage, Investors(s.db).Where("user_id", "=", actor.ID)); err != nil {
 		return nil, err
 	}
-	if me == nil {
-		return nil, ErrNotFound
-	}
-	if _, err := security.Authorize(ctx, s.policy, actor, ReportsView, *me); err != nil {
-		return nil, err
-	}
-	if errs := in.Validate(); errs.Any() {
-		return nil, errs
-	}
-	bank, branch, number := strings.TrimSpace(in.Bank), strings.TrimSpace(in.Branch), strings.TrimSpace(in.Number)
-	account, err := s.wallets.AddPayoutAccount(ctx, actor, wallet.PayoutAccountRequest{
-		HolderID: me.UserID,
-		Kind:     PayoutBank,
-		Label:    bank + " · " + branch + " · " + number,
-		Details: wallet.Meta{
-			"bank": bank, "branch": branch, "account_number": number, "account_type": in.Type,
-		},
-		HolderName:     holderName(me),
-		HolderDocument: me.Document,
+	view, err := s.DeclarePayoutAccount(ctx, actor, MethodTED, map[string]string{
+		"bank": in.Bank, "branch": in.Branch, "account_number": in.Number, "account_type": in.Type,
 	})
 	if err != nil {
-		return nil, err
+		return nil, renameRefusals(err, nil)
 	}
-	if err := s.record(ctx, g, actor, EventPayoutAccountAdded, "investor", me.ID, map[string]any{"account_id": account.ID, "kind": account.Kind, "label": account.Label}); err != nil {
-		return nil, err
+	return view.Account, nil
+}
+
+// renameRefusals keys the refusals of an account's values by the inputs a
+// form of earlier releases named: "detail_<key>" becomes the name given, or
+// the key itself.
+func renameRefusals(err error, names map[string]string) error {
+	var errs validation.Errors
+	if !errors.As(err, &errs) {
+		return err
 	}
-	return account, nil
+	out := validation.Errors{}
+	for field, messages := range errs {
+		if key, ok := strings.CutPrefix(field, DetailPrefix); ok {
+			field = key
+			if name, ok := names[key]; ok {
+				field = name
+			}
+		}
+		out[field] = messages
+	}
+	return out
 }
 
 // EntriesQuery narrows the admin's books. Page counts from one.
 type EntriesQuery struct {
-	Search  string
-	Kind    EntryKind
-	Sort    string
-	Dir     string
-	Page    int
-	PerPage int
+	Search    string
+	Kind      EntryKind
+	ProductID string
+	// Source is where the entries came from: SourceManual, SourceAPI (the
+	// application's code) or SourceIngest (the internal API).
+	Source EntrySource
+	// From and To bound the day the entries happened, both included.
+	From, To Day
+	Sort     string
+	Dir      string
+	Page     int
+	PerPage  int
 }
 
 // sortableEntry is the ordering allowlist of the books.
@@ -203,6 +190,9 @@ func (s *InvestorService) EntriesPage(ctx context.Context, actor security.Subjec
 	if !ok {
 		return nil, 0, validation.Errors{"sort": {message("books_sort")}}
 	}
+	if !q.From.IsZero() && !q.To.IsZero() && q.To.Before(q.From) {
+		return nil, 0, validation.Errors{"to": {message("not_before_from")}}
+	}
 	if q.PerPage <= 0 || q.PerPage > maxLimit {
 		q.PerPage = defaultLimit
 	}
@@ -214,10 +204,23 @@ func (s *InvestorService) EntriesPage(ctx context.Context, actor security.Subjec
 		if q.Kind != "" {
 			b = b.Where("kind", "=", string(q.Kind))
 		}
+		if q.ProductID != "" {
+			b = b.Where("product_id", "=", q.ProductID)
+		}
+		if q.Source != "" {
+			b = b.Where("source", "=", string(q.Source))
+		}
+		if !q.From.IsZero() {
+			b = b.Where("occurred_on", ">=", string(q.From))
+		}
+		if !q.To.IsZero() {
+			b = b.Where("occurred_on", "<=", string(q.To))
+		}
 		if term := strings.TrimSpace(q.Search); term != "" {
 			like := "%" + term + "%"
 			b = b.Where(func(w *EntryQuery) {
-				w.Where("description", "like", like).OrWhere("external_ref", "like", like).OrWhere("product_id", "like", like)
+				w.Where("description", "like", like).OrWhere("external_ref", "like", like).OrWhere("product_id", "like", like).
+					OrWhere("public_ref", "=", strings.ToUpper(term))
 			})
 		}
 		return b
@@ -239,154 +242,6 @@ func (s *InvestorService) EntriesPage(ctx context.Context, actor security.Subjec
 	return rows, int(total), nil
 }
 
-// InvestorWithdrawal is one investor's withdrawal request, with the invoice
-// and the investor it pays.
-type InvestorWithdrawal struct {
-	Request  *wallet.WithdrawalRequest
-	Invoice  *Invoice
-	Investor *Investor
-}
-
-// Withdrawals is the operator's queue of investors' withdrawals: the requests
-// arandu-wallet holds whose invoice is one of this tenant's.
-func (s *InvestorService) Withdrawals(ctx context.Context, actor security.Subject, status wallet.WithdrawalStatus) ([]InvestorWithdrawal, error) {
-	g, err := security.Authorize(ctx, s.policy, actor, EntriesManage, Investor{})
-	if err != nil {
-		return nil, err
-	}
-	invoices, err := Invoices(s.db).Where("withdrawal_request_id", "!=", "").Get(ctx, g)
-	if err != nil {
-		return nil, err
-	}
-	byRequest := map[string]*Invoice{}
-	for _, inv := range invoices {
-		byRequest[inv.WithdrawalRequestID] = inv
-	}
-	requests, err := s.wallets.WithdrawalRequestsOf(ctx, actor, wallet.WithdrawalFilter{Status: status, Limit: 200})
-	if err != nil {
-		return nil, err
-	}
-	owners := map[string]*Investor{}
-	var out []InvestorWithdrawal
-	for _, r := range requests {
-		inv := byRequest[r.ID]
-		if inv == nil {
-			continue
-		}
-		owner, ok := owners[inv.InvestorID]
-		if !ok {
-			if owner, err = Investors(s.db).WhereKey(inv.InvestorID).First(ctx, g); err != nil {
-				return nil, err
-			}
-			owners[inv.InvestorID] = owner
-		}
-		out = append(out, InvestorWithdrawal{Request: r, Invoice: inv, Investor: owner})
-	}
-	return out, nil
-}
-
-// invoiceOfRequest finds the invoice a withdrawal request pays, after the
-// caller authorized the probe, and asks the policy about its investor.
-func (s *InvestorService) invoiceOfRequest(ctx context.Context, actor security.Subject, g security.Grant, requestID string, action security.Action) (*Invoice, error) {
-	inv, err := Invoices(s.db).Where("withdrawal_request_id", "=", requestID).First(ctx, g)
-	if err != nil {
-		return nil, err
-	}
-	if inv == nil {
-		return nil, ErrNotFound
-	}
-	owner, err := Investors(s.db).WhereKey(inv.InvestorID).First(ctx, g)
-	if err != nil {
-		return nil, err
-	}
-	if owner == nil {
-		return nil, ErrNotFound
-	}
-	if _, err := security.Authorize(ctx, s.policy, actor, action, *owner); err != nil {
-		return nil, err
-	}
-	return inv, nil
-}
-
-// StartPaying is the operator taking an investor's withdrawal to pay it.
-func (s *InvestorService) StartPaying(ctx context.Context, actor security.Subject, requestID string) (*wallet.WithdrawalRequest, error) {
-	g, err := security.Authorize(ctx, s.policy, actor, EntriesManage, Investor{})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := Invoices(s.db).Where("withdrawal_request_id", "=", requestID).First(ctx, g); err != nil {
-		return nil, err
-	}
-	if _, err := s.invoiceOfRequest(ctx, actor, g, requestID, EntriesManage); err != nil {
-		return nil, err
-	}
-	req, err := s.wallets.StartProcessing(ctx, actor, requestID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.recordWithdrawal(ctx, g, actor, EventWithdrawalTaken, req, nil); err != nil {
-		return nil, err
-	}
-	return req, nil
-}
-
-// recordWithdrawal writes the entry of an operator's act on a withdrawal.
-func (s *InvestorService) recordWithdrawal(ctx context.Context, g security.Grant, actor security.Subject, event string, req *wallet.WithdrawalRequest, extra map[string]any) error {
-	properties := map[string]any{"amount": int64(req.Amount), "status": string(req.Status)}
-	for k, v := range extra {
-		properties[k] = v
-	}
-	return s.record(ctx, g, actor, event, "wallet_withdrawal_request", req.ID, properties)
-}
-
-// PayInvestorWithdrawal records that the operator paid an investor's
-// withdrawal, with the receipt.
-func (s *InvestorService) PayInvestorWithdrawal(ctx context.Context, actor security.Subject, in wallet.PaymentInput, receipt io.Reader) (*wallet.WithdrawalRequest, error) {
-	g, err := security.Authorize(ctx, s.policy, actor, EntriesManage, Investor{})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := Invoices(s.db).Where("withdrawal_request_id", "=", in.RequestID).First(ctx, g); err != nil {
-		return nil, err
-	}
-	if _, err := s.invoiceOfRequest(ctx, actor, g, in.RequestID, EntriesManage); err != nil {
-		return nil, err
-	}
-	req, err := s.wallets.PayWithdrawal(ctx, actor, in, receipt)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.recordWithdrawal(ctx, g, actor, EventWithdrawalPaid, req, map[string]any{
-		"end_to_end_id": req.EndToEndID, "receipt_name": req.ReceiptName, "receipt_sha256": req.ReceiptSHA256,
-	}); err != nil {
-		return nil, err
-	}
-	return req, nil
-}
-
-// RejectInvestorWithdrawal refuses an investor's withdrawal with the reason
-// they will read. The invoice can be asked for again.
-func (s *InvestorService) RejectInvestorWithdrawal(ctx context.Context, actor security.Subject, requestID, reason string) (*wallet.WithdrawalRequest, error) {
-	g, err := security.Authorize(ctx, s.policy, actor, EntriesManage, Investor{})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := Invoices(s.db).Where("withdrawal_request_id", "=", requestID).First(ctx, g); err != nil {
-		return nil, err
-	}
-	if _, err := s.invoiceOfRequest(ctx, actor, g, requestID, EntriesManage); err != nil {
-		return nil, err
-	}
-	req, err := s.wallets.RejectWithdrawal(ctx, actor, requestID, reason)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.recordWithdrawal(ctx, g, actor, EventWithdrawalRejected, req, map[string]any{"reason": req.RejectedReason}); err != nil {
-		return nil, err
-	}
-	return req, nil
-}
-
 // InvoiceReceipt opens the receipt of an invoice's paid withdrawal, for the
 // investor and the admin. The caller closes the body.
 func (s *InvestorService) InvoiceReceipt(ctx context.Context, actor security.Subject, invoiceID string) (*wallet.WithdrawalRequest, filesystem.File, error) {
@@ -401,7 +256,7 @@ func (s *InvestorService) InvoiceReceipt(ctx context.Context, actor security.Sub
 	if inv == nil || inv.WithdrawalRequestID == "" {
 		return nil, filesystem.File{}, ErrNotFound
 	}
-	if _, err := s.invoiceOfRequest(ctx, actor, g, inv.WithdrawalRequestID, ReportsView); err != nil {
+	if _, _, err := s.invoiceOfRequest(ctx, actor, g, inv.WithdrawalRequestID, ReportsView); err != nil {
 		return nil, filesystem.File{}, err
 	}
 	return s.wallets.WithdrawalReceipt(ctx, actor, inv.WithdrawalRequestID)

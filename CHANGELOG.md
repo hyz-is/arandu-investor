@@ -45,10 +45,93 @@ a release is corrected by another release and never by moving a tag.
   `20261024_0010_add_investor_entry_public_ref` (fills the reference of the
   entries already recorded).
 
+- Payout methods the admin configures: `PayoutMethod`, `PayoutMethodVersion`
+  (immutable once published) and `PayoutAccountLink`, over arandu-wallet's
+  payout accounts, whose `Kind` is the method's slug. A version's `Schema` is
+  an ordered list of `Field`s (key, type, label, help, placeholder,
+  required, options, group, `VisibleWhen`, a typed `Validator`, masked in
+  lists, copyable), up to `MaxSchemaFields`, checked by `Schema.Check` before
+  it is published and read by `Schema.Validate` before an account is written:
+  a key outside the schema is refused, a field not shown is dropped, every
+  value is its type's to accept and store.
+- The closed catalogue of field types, one file each (`FieldType`,
+  `FieldTypes`, `FieldTypeOf`): text, textarea, number, select, radio,
+  checkbox, date, email, phone_br, cpf, cnpj, cpf_cnpj, bank_code,
+  bank_branch, bank_account, pix_key (by its sibling field) and pattern (RE2,
+  up to 200 characters, compiled when published). Masks are the catalogue's.
+  `crypto_address` is not among them: see UPGRADE.
+- The payment identifier each version names (`ProofPattern`,
+  `ProofPatterns`, `ProofPatternOf`): `pix_e2e`, `ted`, `crypto_tx`, `any`.
+- The builder: `CreatePayoutMethod`, `UpdatePayoutMethod`, `AddPayoutField`,
+  `UpdatePayoutField`, `RemovePayoutField`, `MovePayoutField`,
+  `SetPayoutRules`, `PreviewPublication` (`PublishPreview`: the fields added,
+  removed and changed, the rules changed, the accounts and investors that
+  hold the method, what keeps it from being published),
+  `PublishPayoutMethod`, `ActivatePayoutMethod`, `PayoutMethodImpact` and
+  `DeactivatePayoutMethod`, refused while an account of the method has a
+  withdrawal waiting. `PayoutMethods` and `PayoutMethod` read them.
+- PIX and TED (slug `bank`) are seeded active with exactly the fields and the
+  checks `AddPixAccount` and `BankAccountRequest` had; Crypto is seeded as a
+  draft; DOC is not seeded. A tenant created later gets them on first use.
+- The investor's accounts: `DeclarePayoutAccount`, `SetDefaultPayoutAccount`,
+  `ReplacePayoutAccount`, `RemovePayoutAccount`, `MyPayoutAccounts`,
+  `PayoutAccountViews` (`PayoutAccountView`). Accounts are never edited; one
+  of them is the default; an account a withdrawal waits on is neither
+  replaced nor removed, and the default is not removed while another could
+  take its place. The holder is always the registration.
+- One renderer of a schema, deciding by type: `Screen.PayoutFields` (the form,
+  inputs named `DetailPrefix` + key, working without a script),
+  `Screen.PayoutPreview` (the builder's preview) and `Screen.PayoutDetails`
+  (the operator's view, with copy buttons).
+- `WithdrawalRecord`, this package's record of each withdrawal: the queue
+  `WithdrawalQueue` (`WithdrawalQuery`: statuses, method, investor, days,
+  search by name, document, request or identifier, the oldest first, paged
+  in the database), `Withdrawal` (`WithdrawalDetail`: the account drawn by
+  its version, the holder to check, the states it went through),
+  `PayWithdrawal` (`WithdrawalPayment`: the identifier checked by the
+  method's proof pattern, and for crypto the asset, the amount sent and the
+  quote), `CancelWithdrawal` (the investor, while nobody took it).
+  `WithdrawInvoice` pays into the default account when none is named and
+  refuses an account that takes no withdrawal.
+- `InvoicePage` (`InvoiceFilter`: status, year, page), `MovementsPage`
+  (`MovementQuery`: kind, product, closing period or `OpenPeriod`, public
+  reference; `Movement`), the books' `EntriesQuery.ProductID`, `Source`,
+  `From`, `To`, and `SourceIngest` among `EntrySources`.
+- Screens: the investor's accounts (cards), account form, invoices and
+  withdrawals, movements, contracts and documents; the admin's payout
+  methods, the builder of one method, and the page of one withdrawal. The
+  queue, the invoices, the movements and the books are server-side data
+  tables. `Paths` gained the segments of every new route.
+- The actions `PayoutMethodsManage`, `PayoutMethodsView`,
+  `PayoutAccountsManage`, `WithdrawalsOperate` (the admin who is also
+  arandu-wallet's operator), `EntriesIngest` (only `IngestSubject`) and
+  `IntegrationsManage`, all denied by default.
+- The migrations `20261024_0011_create_investor_payout_methods`,
+  `20261024_0012_seed_investor_payout_methods` (seeds every tenant with
+  investors and links their PIX and bank accounts to PIX v1 and TED v1, the
+  most recent enabled one as the default; reads arandu-wallet's accounts and
+  writes none), `20261024_0013_create_investor_withdrawals` and
+  `20261024_0014_add_investor_entry_listing_indexes`.
+
 ### Changed
 
 - Requires Framework v0.63.0, Hesape v0.84.0, Kyse v0.42.1 and arandu-wallet
   v0.18.0; the manifest's framework floor is `>= 0.63`.
+- `StartPaying`, `PayInvestorWithdrawal` and `RejectInvestorWithdrawal` ask
+  for `WithdrawalsOperate` instead of `EntriesManage`, and check the
+  identifier against the method's proof pattern: a PIX is paid with its
+  32-character end-to-end identifier.
+- `AddPixAccount` and `AddBankAccount` declare through the PIX and TED
+  methods and ask for `PayoutAccountsManage`.
+- The admin's withdrawals screen is a server-side data table;
+  `AdminWithdrawalsPageData` carries the page and the facets.
+- `Close` and `CloseDue` write the closing to the activity log only when
+  they made the invoice: closing a closed period again logs nothing.
+
+### Removed
+
+- `InvestorService.Withdrawals` and `InvestorWithdrawal`: the queue is
+  `WithdrawalQueue`, over `WithdrawalRecord`.
 - The statement's JSON lines carry `public_ref` and no longer `description`
   or `external_ref`; `StatementRow.Description` is left empty.
 - `Costs` asks `IsAdmin`, so an admin held as `AdminAction` reads the costs

@@ -182,6 +182,29 @@ var everyRoute = []struct {
 	{http.MethodPost, investor.DefaultPrefix + "/admin/withdrawals/record-1/rejection", "reason=dados+divergentes", false},
 	{http.MethodGet, investor.DefaultPrefix + "/invoices/record-1/receipt", "", true},
 	{http.MethodPost, investor.DefaultPrefix + "/me/payout-accounts", "pix_key_type=email&pix_key=ana%40example.com", true},
+	{http.MethodPost, investor.DefaultPrefix + "/invoices/record-1/cancellation", "", true},
+	{http.MethodGet, investor.DefaultPrefix + "/me/accounts", "", true},
+	{http.MethodGet, investor.DefaultPrefix + "/me/accounts/new?method=pix", "", true},
+	{http.MethodPost, investor.DefaultPrefix + "/me/accounts", "method=pix&detail_key_type=email&detail_key=ana%40example.com", true},
+	{http.MethodPost, investor.DefaultPrefix + "/me/accounts/record-1/default", "", true},
+	{http.MethodGet, investor.DefaultPrefix + "/me/accounts/record-1/replacement", "", true},
+	{http.MethodPost, investor.DefaultPrefix + "/me/accounts/record-1/replacement", "detail_key_type=email&detail_key=ana%40example.com", true},
+	{http.MethodDelete, investor.DefaultPrefix + "/me/accounts/record-1", "", true},
+	{http.MethodGet, investor.DefaultPrefix + "/me/movements", "", true},
+	{http.MethodGet, investor.DefaultPrefix + "/me/documents", "", true},
+	{http.MethodGet, investor.DefaultPrefix + "/admin/withdrawals/record-1", "", false},
+	{http.MethodGet, investor.DefaultPrefix + "/admin/payout-methods", "", true},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods", "name=Pix+2&slug=pix-2&icon=pix", false},
+	{http.MethodGet, investor.DefaultPrefix + "/admin/payout-methods/record-1", "", false},
+	{http.MethodPut, investor.DefaultPrefix + "/admin/payout-methods/record-1", "name=Pix&icon=pix", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods/record-1/fields", "key=bank&type=text&label=Banco", false},
+	{http.MethodPut, investor.DefaultPrefix + "/admin/payout-methods/record-1/fields/bank", "type=text&label=Banco", false},
+	{http.MethodDelete, investor.DefaultPrefix + "/admin/payout-methods/record-1/fields/bank", "", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods/record-1/fields/bank/move", "direction=up", false},
+	{http.MethodPut, investor.DefaultPrefix + "/admin/payout-methods/record-1/rules", "proof=any", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods/record-1/publication", "", false},
+	{http.MethodPost, investor.DefaultPrefix + "/admin/payout-methods/record-1/activation", "", false},
+	{http.MethodDelete, investor.DefaultPrefix + "/admin/payout-methods/record-1/activation", "", false},
 }
 
 // validPersonForm is a registration every check passes, so a refusal of it is
@@ -289,6 +312,9 @@ func TestTheModuleRegistersItsRoutesUnderItsPrefix(t *testing.T) {
 
 	want := []string{
 		"DELETE /widgets/admin/investors/{id}/suspension",
+		"DELETE /widgets/admin/payout-methods/{id}/activation",
+		"DELETE /widgets/admin/payout-methods/{id}/fields/{key}",
+		"DELETE /widgets/me/accounts/{id}",
 		"GET /widgets/admin/costs",
 		"GET /widgets/admin/entries",
 		"GET /widgets/admin/investors",
@@ -297,15 +323,23 @@ func TestTheModuleRegistersItsRoutesUnderItsPrefix(t *testing.T) {
 		"GET /widgets/admin/investors/{id}/invoices",
 		"GET /widgets/admin/investors/{id}/reports/{year}",
 		"GET /widgets/admin/investors/{id}/reports/{year}/{month}",
+		"GET /widgets/admin/payout-methods",
+		"GET /widgets/admin/payout-methods/{id}",
 		"GET /widgets/admin/withdrawals",
+		"GET /widgets/admin/withdrawals/{id}",
 		"GET /widgets/contracts/{id}/file",
 		"GET /widgets/contracts/{id}/projection",
 		"GET /widgets/contracts/{id}/statement",
 		"GET /widgets/costs",
 		"GET /widgets/invoices/{id}/receipt",
 		"GET /widgets/me",
+		"GET /widgets/me/accounts",
+		"GET /widgets/me/accounts/new",
+		"GET /widgets/me/accounts/{id}/replacement",
 		"GET /widgets/me/contracts",
+		"GET /widgets/me/documents",
 		"GET /widgets/me/invoices",
+		"GET /widgets/me/movements",
 		"GET /widgets/me/reports/{year}",
 		"GET /widgets/me/reports/{year}/{month}",
 		"POST /widgets/admin/closings/due",
@@ -318,12 +352,24 @@ func TestTheModuleRegistersItsRoutesUnderItsPrefix(t *testing.T) {
 		"POST /widgets/admin/investors",
 		"POST /widgets/admin/investors/{id}/contracts",
 		"POST /widgets/admin/investors/{id}/suspension",
+		"POST /widgets/admin/payout-methods",
+		"POST /widgets/admin/payout-methods/{id}/activation",
+		"POST /widgets/admin/payout-methods/{id}/fields",
+		"POST /widgets/admin/payout-methods/{id}/fields/{key}/move",
+		"POST /widgets/admin/payout-methods/{id}/publication",
 		"POST /widgets/admin/withdrawals/{id}/payment",
 		"POST /widgets/admin/withdrawals/{id}/processing",
 		"POST /widgets/admin/withdrawals/{id}/rejection",
+		"POST /widgets/invoices/{id}/cancellation",
 		"POST /widgets/invoices/{id}/withdrawal",
+		"POST /widgets/me/accounts",
+		"POST /widgets/me/accounts/{id}/default",
+		"POST /widgets/me/accounts/{id}/replacement",
 		"POST /widgets/me/payout-accounts",
 		"PUT /widgets/admin/investors/{id}",
+		"PUT /widgets/admin/payout-methods/{id}",
+		"PUT /widgets/admin/payout-methods/{id}/fields/{key}",
+		"PUT /widgets/admin/payout-methods/{id}/rules",
 	}
 
 	if len(got) != len(want) || len(got) != len(everyRoute) {
@@ -485,7 +531,7 @@ const multipartReceipt = "<multipart receipt>"
 func receiptUpload() (string, string) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
-	_ = w.WriteField("end_to_end_id", "E00000000202610201200abcdef123456")
+	_ = w.WriteField("end_to_end_id", "E00000000202610201200ABCDEF12345")
 	header := make(textproto.MIMEHeader)
 	header.Set("Content-Disposition", `form-data; name="receipt"; filename="comprovante.pdf"`)
 	header.Set("Content-Type", "application/pdf")

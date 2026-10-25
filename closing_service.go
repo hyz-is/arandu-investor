@@ -71,12 +71,16 @@ func (s *InvestorService) Close(ctx context.Context, actor security.Subject, con
 	if _, err := security.Authorize(ctx, s.policy, actor, EntriesManage, *owner); err != nil {
 		return nil, err
 	}
-	invoice, err := s.closeContract(ctx, actor, g, owner, named.RootID, asOf)
+	invoice, fresh, err := s.closeContract(ctx, actor, g, owner, named.RootID, asOf)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.recordClosing(ctx, g, actor, invoice); err != nil {
-		return nil, err
+	// A period closed before is answered as it is, and the log already
+	// holds its closing: it is written once, by the closing that made it.
+	if fresh {
+		if err := s.recordClosing(ctx, g, actor, invoice); err != nil {
+			return nil, err
+		}
 	}
 	return invoice, nil
 }
@@ -117,14 +121,16 @@ func (s *InvestorService) CloseDue(ctx context.Context, actor security.Subject, 
 			failed[c.ID] = err
 			continue
 		}
-		invoice, err := s.closeContract(ctx, actor, g, owner, c.RootID, asOf)
+		invoice, fresh, err := s.closeContract(ctx, actor, g, owner, c.RootID, asOf)
 		if err != nil {
 			failed[c.ID] = err
 			continue
 		}
-		if err := s.recordClosing(ctx, g, actor, invoice); err != nil {
-			failed[c.ID] = err
-			continue
+		if fresh {
+			if err := s.recordClosing(ctx, g, actor, invoice); err != nil {
+				failed[c.ID] = err
+				continue
+			}
 		}
 		closed = append(closed, invoice)
 	}
@@ -132,28 +138,29 @@ func (s *InvestorService) CloseDue(ctx context.Context, actor security.Subject, 
 }
 
 // closeContract does the closing after the caller authorized and loaded the
-// investor.
-func (s *InvestorService) closeContract(ctx context.Context, actor security.Subject, g security.Grant, owner *Investor, rootID string, asOf Day) (*Invoice, error) {
+// investor, and says whether this call made the invoice: false when the
+// period was closed already, by an earlier call or a concurrent one.
+func (s *InvestorService) closeContract(ctx context.Context, actor security.Subject, g security.Grant, owner *Investor, rootID string, asOf Day) (*Invoice, bool, error) {
 	if !owner.IsActive() {
-		return nil, validation.Errors{"investor": {message("investor_suspended")}}
+		return nil, false, validation.Errors{"investor": {message("investor_suspended")}}
 	}
 	if s.wallets == nil {
-		return nil, fmt.Errorf("investor: no wallet service was configured (Config.Wallet)")
+		return nil, false, fmt.Errorf("investor: no wallet service was configured (Config.Wallet)")
 	}
 	current, err := Contracts(s.db).Where("root_id", "=", rootID).
 		Where("status", "=", string(ContractActive)).First(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if current == nil {
-		return nil, validation.Errors{"contract": {message("no_version")}}
+		return nil, false, validation.Errors{"contract": {message("no_version")}}
 	}
 	original, err := Contracts(s.db).WhereKey(rootID).First(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if original == nil {
-		return nil, ErrNotFound
+		return nil, false, ErrNotFound
 	}
 
 	end := periodEndFor(asOf, current.BillingDay)
@@ -163,21 +170,21 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	start := original.StartsOn
 	last, err := Invoices(s.db).Where("root_id", "=", rootID).OrderByDesc("period_end").First(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if last != nil {
 		if last.PeriodEnd == end {
-			return last, nil
+			return last, false, nil
 		}
 		start = last.PeriodEnd
 	}
 	if !start.Before(end) {
-		return nil, validation.Errors{"period": {message("nothing_to_close", translation.Replace{"number": current.Number, "day": string(periodEndFor(start.AddDays(32), current.BillingDay))})}}
+		return nil, false, validation.Errors{"period": {message("nothing_to_close", translation.Replace{"number": current.Number, "day": string(periodEndFor(start.AddDays(32), current.BillingDay))})}}
 	}
 
 	contract, err := s.scopeOfContract(ctx, g, current)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Every entry dated before the end, of the contract's products, from the
@@ -185,7 +192,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	counted := map[string]bool{}
 	links, err := InvoiceEntries(s.db).Where("root_id", "=", rootID).Get(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, l := range links {
 		counted[l.EntryID] = true
@@ -193,7 +200,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	candidates, err := Entries(s.db).Where("occurred_on", "<", string(end)).
 		Where("occurred_on", ">=", string(original.StartsOn)).OrderBy("occurred_at").OrderBy("id").Get(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var entries []Entry
 	var gross, fees int64
@@ -211,7 +218,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	window, err := Entries(s.db).Where("occurred_on", ">=", string(start)).
 		Where("occurred_on", "<", string(end)).Get(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	revenue := map[string]int64{}
 	for _, e := range window {
@@ -221,7 +228,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	}
 	views, err := s.loadCosts(ctx, g)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	scoped := make([]ScopedCost, 0, len(views))
 	for _, v := range views {
@@ -234,10 +241,10 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 
 	invoice, err := Invoices(s.db).New()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if invoice.ID, err = data.NewID(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	now := s.now()
 	invoice.TenantID = data.Tenant(g)
@@ -308,12 +315,12 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 			// and is reported as one.
 			won, lookup := Invoices(s.db).Where("root_id", "=", rootID).Where("period_end", "=", string(end)).First(ctx, g)
 			if lookup == nil && won != nil {
-				return won, nil
+				return won, false, nil
 			}
 		}
-		return nil, err
+		return nil, false, err
 	}
-	return invoice, nil
+	return invoice, true, nil
 }
 
 // scopeOfContract is the set of products a contract version counts.

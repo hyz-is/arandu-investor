@@ -41,6 +41,10 @@ var sameInBothLanguages = map[string]bool{
 	"investor.report.payer_document": true, // CNPJ
 	"investor.report.total":          true,
 	"investor.source.manual":         true,
+	"investor.asset.btc":             true, // the asset's own name
+	"investor.asset.eth":             true,
+	"investor.asset.usdt":            true,
+	"investor.asset.usdc":            true,
 }
 
 func TestEveryShippedLocaleHasEveryKey(t *testing.T) {

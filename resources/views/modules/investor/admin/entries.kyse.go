@@ -14,6 +14,14 @@ import (
 // EntriesData is what the handler hands this page.
 type EntriesData = investor.AdminEntriesPageData
 
+// oneOf is the chosen value of a facet, as the table carries it.
+func oneOf(v string) []string {
+	if v == "" {
+		return nil
+	}
+	return []string{v}
+}
+
 // entriesTable is the books, paged, searched, filtered and ordered by the
 // server: the rows are a window onto a list that only grows.
 func entriesTable(data EntriesData) components.DataTableProps {
@@ -47,7 +55,11 @@ func entriesTable(data EntriesData) components.DataTableProps {
 		Lines: data.TableLines(),
 		Query: data.Query, SearchName: "q", SearchPlaceholder: data.Labels.T("screen.books_search"),
 		SearchLabel: data.SearchLabel(data.Labels.T("screen.admin_books_title")),
-		Filters: []components.DataTableFilter{{Key: "kind", Label: data.Labels.T("field.kind"), Options: data.KindOptions(), Selected: selected}},
+		Filters: []components.DataTableFilter{
+			{Key: "kind", Label: data.Labels.T("field.kind"), Options: data.KindOptions(), Selected: selected},
+			{Key: "source", Label: data.Labels.T("field.source"), Options: data.SourceOptions, Selected: oneOf(data.Source)},
+			{Key: "period", Label: data.Labels.T("field.period"), Options: data.PeriodOptions, Selected: oneOf(data.Period)},
+		},
 		SortKey: data.Sort, SortDir: data.Dir,
 		Page: data.CurrentPage, Pages: data.Pages, Total: data.Total,
 		Columns: []components.TableColumn{
