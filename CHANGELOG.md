@@ -24,6 +24,11 @@ nothing else of it.
   `Projection.CarriedIn` and `EstimatedCarriedOut` what the open period starts
   with and would leave. Without the option every figure and amount is what it
   was.
+- `Config.OnWithdrawalRequested` and `WithdrawalNotice`: a function the module
+  calls once for each withdrawal asked for, after the request is made and
+  recorded, with the investor's name, the amount and the invoice's period and no
+  payout account. It is how an application tells the people who pay the
+  withdrawals that one is waiting; nil does nothing.
 - Migrations, run by `aru migrate`: `20261124_0004_add_contract_kind_and_terms`
   and `20261124_0005_add_invoice_carry_and_withholding`. They are the migrations
   v0.10.0 carries, under the same names and with the same columns, so an
