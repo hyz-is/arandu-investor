@@ -286,3 +286,78 @@ func TestAContractAmendedToStartEarlierClosesFromTheEarlierDay(t *testing.T) {
 			invoice.PeriodStart, invoice.PeriodEnd, invoice.Gross, invoice.Amount)
 	}
 }
+
+// A contract that carries its losses: a period that lost money keeps the loss,
+// takes it off the next two and only then pays, over three months.
+func TestALossIsCarriedForThreeMonthsUntilItIsUsedUp(t *testing.T) {
+	t.Parallel()
+	w := install(t)
+	ctx := context.Background()
+	ana := registerPerson(t, w, "user-ana", cpfAna)
+	c, err := w.svc.CreateContract(ctx, admin(), ana.ID, investor.ContractRequest{
+		Number: "C-ana", SignedOn: "2026-09-15", StartsOn: "2026-09-20", ShareBps: 1500, BillingDay: 20,
+		AllProducts: true, FileName: "contrato.pdf", FileType: "application/pdf", CarryLoss: true,
+	}, strings.NewReader("%PDF"))
+	if err != nil || !bool(c.CarryLoss) {
+		t.Fatalf("registering the contract: %+v, %v", c, err)
+	}
+	monthlyCost(t, w, "servidores", 600000)
+
+	record(t, w, "sale-1", investor.KindSale, "loccrm", "2026-10-05", 500000, 0)
+	one, err := w.svc.Close(ctx, admin(), c.ID, "2026-10-20")
+	if err != nil {
+		t.Fatalf("closing the first month: %v", err)
+	}
+	if one.Net != -100000 || one.Amount != 0 || one.CarriedIn != 0 || one.CarriedOut != 100000 || one.Status != investor.InvoiceNothingDue {
+		t.Fatalf("the first month: net %d amount %d in %d out %d status %s", one.Net, one.Amount, one.CarriedIn, one.CarriedOut, one.Status)
+	}
+	// The open period says what it starts with.
+	pr, err := w.svc.ProjectionOf(ctx, user("user-ana"), c.ID)
+	if err != nil || pr.CarriedIn != 100000 {
+		t.Fatalf("the projection carries %d, %v; want 100000", pr.CarriedIn, err)
+	}
+
+	record(t, w, "sale-2", investor.KindSale, "loccrm", "2026-11-05", 650000, 0)
+	two, err := w.svc.Close(ctx, admin(), c.ID, "2026-11-20")
+	if err != nil {
+		t.Fatalf("closing the second month: %v", err)
+	}
+	if two.Net != 50000 || two.Amount != 0 || two.CarriedIn != 100000 || two.CarriedOut != 50000 || two.Status != investor.InvoiceNothingDue {
+		t.Fatalf("the second month: net %d amount %d in %d out %d status %s", two.Net, two.Amount, two.CarriedIn, two.CarriedOut, two.Status)
+	}
+
+	record(t, w, "sale-3", investor.KindSale, "loccrm", "2026-12-05", 1000000, 0)
+	three, err := w.svc.Close(ctx, admin(), c.ID, "2026-12-20")
+	if err != nil {
+		t.Fatalf("closing the third month: %v", err)
+	}
+	if three.Net != 400000 || three.CarriedIn != 50000 || three.CarriedOut != 0 || three.Amount != 52500 || three.Status != investor.InvoiceAvailable {
+		t.Fatalf("the third month: net %d in %d out %d amount %d status %s; want 400000, 50000, 0, 52500 (15%% of 350000)",
+			three.Net, three.CarriedIn, three.CarriedOut, three.Amount, three.Status)
+	}
+	if got := balance(t, w, "user-ana"); got != 52500 {
+		t.Fatalf("the wallet holds %d, want only what the third month paid", got)
+	}
+}
+
+// A contract without the option pays nothing for a losing period and carries
+// nothing: the next period starts clean, as every period did before.
+func TestWithoutTheOptionALossIsNotCarried(t *testing.T) {
+	t.Parallel()
+	w := install(t)
+	ctx := context.Background()
+	ana := registerPerson(t, w, "user-ana", cpfAna)
+	c := contractOver(t, w, ana, 1500)
+	monthlyCost(t, w, "servidores", 600000)
+
+	record(t, w, "sale-1", investor.KindSale, "loccrm", "2026-10-05", 500000, 0)
+	one, err := w.svc.Close(ctx, admin(), c.ID, "2026-10-20")
+	if err != nil || one.CarriedOut != 0 || one.Amount != 0 {
+		t.Fatalf("the losing month: %+v, %v", one, err)
+	}
+	record(t, w, "sale-2", investor.KindSale, "loccrm", "2026-11-05", 1000000, 0)
+	two, err := w.svc.Close(ctx, admin(), c.ID, "2026-11-20")
+	if err != nil || two.CarriedIn != 0 || two.Amount != 60000 {
+		t.Fatalf("the next month: %+v, %v; want nothing carried in and 15%% of 400000", two, err)
+	}
+}

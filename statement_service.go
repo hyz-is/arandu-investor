@@ -29,14 +29,19 @@ type Statement struct {
 // what came in so far, and where that leaves the investor if nothing else
 // happens before it closes.
 type Projection struct {
-	Contract              Contract
-	PeriodStart           Day
-	PeriodEnd             Day
-	Costs                 []ProjectedCost
-	Gross, Fees           int64
-	ProjectedCosts        int64
-	EstimatedNet          int64
-	EstimatedAmount       int64
+	Contract        Contract
+	PeriodStart     Day
+	PeriodEnd       Day
+	Costs           []ProjectedCost
+	Gross, Fees     int64
+	ProjectedCosts  int64
+	EstimatedNet    int64
+	EstimatedAmount int64
+	// CarriedIn is the loss the open period starts with, from the last invoice
+	// of a contract that carries its losses, and EstimatedCarriedOut what it
+	// would leave after the estimate.
+	CarriedIn             int64
+	EstimatedCarriedOut   int64
 	EstimatedCostRatioPPM int64
 }
 
@@ -248,10 +253,17 @@ func (s *InvestorService) project(ctx context.Context, g security.Grant, contrac
 		p.Costs = append(p.Costs, ProjectedCost{Item: v.Item, Products: v.Products, Amount: amount})
 		scoped = append(scoped, ScopedCost{Amount: amount, Scope: v.scopeOf()})
 	}
-	f := ComputeFigures(p.Gross, p.Fees, AllocateCosts(scoped, revenue, scope), contract.ShareBps)
+	if contract.CarryLoss && last != nil {
+		p.CarriedIn = last.CarriedOut
+	}
+	f := ComputeFiguresCarrying(p.Gross, p.Fees, AllocateCosts(scoped, revenue, scope), contract.ShareBps, p.CarriedIn)
+	if !contract.CarryLoss {
+		f.CarriedOut = 0
+	}
 	p.ProjectedCosts = f.Costs
 	p.EstimatedNet = f.Net
 	p.EstimatedAmount = f.Amount
+	p.EstimatedCarriedOut = f.CarriedOut
 	p.EstimatedCostRatioPPM = f.CostRatioPPM
 	return p, nil
 }

@@ -1205,6 +1205,7 @@ func (m *Module) Migrations() []foundation.Migration {
 		createInvestors{}, createContracts{}, createContractProducts{},
 		createEntries{}, createCostItems{}, createCostItemProducts{},
 		createInvoices{}, createInvoiceEntries{},
+		addContractKindAndTerms{}, addInvoiceCarryAndWithholding{},
 	}
 }
 
@@ -1517,4 +1518,84 @@ func (createInvoiceEntries) Up(ctx context.Context, conn migrations.Connection) 
 // Down drops the table.
 func (createInvoiceEntries) Down(ctx context.Context, conn migrations.Connection) error {
 	return conn.Schema().DropIfExists(ctx, invoiceEntriesTable)
+}
+
+var (
+	_ migrations.ReversibleMigration = addContractKindAndTerms{}
+	_ migrations.ReversibleMigration = addInvoiceCarryAndWithholding{}
+)
+
+// addContractKindAndTerms adds the columns later releases read the kind of a
+// contract, whether it carries its losses and the day its partner is paid
+// from. Only the carry is read by this release; the migration is the one
+// v0.10.0 carries under the same name, so an application that moves to it finds
+// the schema already there and runs nothing twice.
+type addContractKindAndTerms struct{ migrations.BaseMigration }
+
+// GetName is the migration's identity, and it carries the order.
+func (addContractKindAndTerms) GetName() string { return "20261124_0004_add_contract_kind_and_terms" }
+
+// Up adds the columns. Every contract that exists is an investment that does
+// not carry its losses and follows the application's day of payment: what it
+// has always been.
+func (addContractKindAndTerms) Up(ctx context.Context, conn migrations.Connection) error {
+	return conn.Schema().Table(ctx, contractsTable, func(table *schema.Blueprint) {
+		table.String("kind", maxShortLen).Default("investment")
+		table.UnsignedSmallInteger("carry_loss").Default(0)
+		table.UnsignedSmallInteger("pay_day").Default(0)
+	})
+}
+
+// Down drops the columns.
+func (addContractKindAndTerms) Down(ctx context.Context, conn migrations.Connection) error {
+	return conn.Schema().DropColumns(ctx, contractsTable, []string{"kind", "carry_loss", "pay_day"})
+}
+
+// addInvoiceCarryAndWithholding adds to an invoice the loss it carried in and
+// out, and the columns v0.10.0 keeps the retention at source in. Like the
+// migration above it is the one v0.10.0 carries, under the same name.
+type addInvoiceCarryAndWithholding struct{ migrations.BaseMigration }
+
+// GetName is the migration's identity, and it carries the order.
+func (addInvoiceCarryAndWithholding) GetName() string {
+	return "20261124_0005_add_invoice_carry_and_withholding"
+}
+
+// invoiceWithholdingIndex is the index the month's retention is read by.
+const invoiceWithholdingIndex = "investor_invoices_withholding_idx"
+
+// invoiceWithholdingColumns are the columns this migration adds to invoices.
+var invoiceWithholdingColumns = []string{
+	"carried_in", "carried_out", "inss_base", "inss_rate_bps", "inss_amount", "irrf_base", "irrf_rate_bps",
+	"irrf_reduction", "irrf_amount", "dependents", "withholding_table", "withholding_month",
+}
+
+// Up adds the columns. Every invoice that exists carried nothing and held
+// nothing back, and its amount is what the investor was paid.
+func (addInvoiceCarryAndWithholding) Up(ctx context.Context, conn migrations.Connection) error {
+	return conn.Schema().Table(ctx, invoicesTable, func(table *schema.Blueprint) {
+		table.BigInteger("carried_in").Default(0)
+		table.BigInteger("carried_out").Default(0)
+		table.BigInteger("inss_base").Default(0)
+		table.BigInteger("inss_rate_bps").Default(0)
+		table.BigInteger("inss_amount").Default(0)
+		table.BigInteger("irrf_base").Default(0)
+		table.BigInteger("irrf_rate_bps").Default(0)
+		table.BigInteger("irrf_reduction").Default(0)
+		table.BigInteger("irrf_amount").Default(0)
+		table.UnsignedSmallInteger("dependents").Default(0)
+		table.String("withholding_table", maxShortLen).Default("")
+		table.String("withholding_month", 7).Default("")
+		table.Index([]string{"tenant_id", "investor_id", "withholding_month"}, invoiceWithholdingIndex)
+	})
+}
+
+// Down drops the index and the columns.
+func (addInvoiceCarryAndWithholding) Down(ctx context.Context, conn migrations.Connection) error {
+	if err := conn.Schema().Table(ctx, invoicesTable, func(table *schema.Blueprint) {
+		table.DropIndex(invoiceWithholdingIndex)
+	}); err != nil {
+		return err
+	}
+	return conn.Schema().DropColumns(ctx, invoicesTable, invoiceWithholdingColumns)
 }

@@ -192,21 +192,48 @@ type Figures struct {
 	Net          int64
 	CostRatioPPM int64
 	ShareBps     int64
-	Amount       int64
+	// CarriedIn is the loss the earlier periods left, taken off the net before
+	// the share applies, and CarriedOut the loss left after this period, to take
+	// off the next. Both are zero when the contract carries no loss.
+	CarriedIn  int64
+	CarriedOut int64
+	// Amount is the investor's part: the share of the net less the loss carried
+	// in.
+	Amount int64
 }
 
 // ComputeFigures turns the contract's gross, fees and allocated costs into the
-// net and the investor's amount. A net of zero or less gives no amount.
+// net and the investor's amount. A net of zero or less gives no amount, and
+// no loss is carried into the next period.
 func ComputeFigures(gross, fees, costs, shareBps int64) Figures {
+	f := ComputeFiguresCarrying(gross, fees, costs, shareBps, 0)
+	f.CarriedOut = 0
+	return f
+}
+
+// ComputeFiguresCarrying is ComputeFigures for a contract that carries its
+// losses: carriedIn, the loss the earlier periods left, is taken off the net
+// before the share applies. What the net does not cover is carried on, and
+// a period whose own net is negative adds its loss to it.
+func ComputeFiguresCarrying(gross, fees, costs, shareBps, carriedIn int64) Figures {
 	f := Figures{Gross: gross, Fees: fees, Costs: costs, ShareBps: shareBps}
 	f.Net = gross - fees - costs
 	if gross > 0 {
 		f.CostRatioPPM = roundDiv(costs*1_000_000, gross)
 	}
-	if f.Net > 0 {
+	if carriedIn < 0 {
+		carriedIn = 0
+	}
+	f.CarriedIn = carriedIn
+	left := f.Net - carriedIn
+	if left > 0 {
 		// Floor, never round up: the centavo the division leaves stays with the
 		// application, so the sum of what is paid out never exceeds the net.
-		f.Amount = f.Net * shareBps / 10000
+		f.Amount = left * shareBps / 10000
+		return f
+	}
+	if carriedIn > 0 || f.Net < 0 {
+		f.CarriedOut = -left
 	}
 	return f
 }

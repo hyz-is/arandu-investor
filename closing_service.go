@@ -246,7 +246,16 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 			Scope:  v.scopeOf(),
 		})
 	}
-	figures := ComputeFigures(gross, fees, AllocateCosts(scoped, revenue, contract), current.ShareBps)
+	// A contract that carries its losses takes off the net what the periods
+	// before it left, and one that does not starts every period clean.
+	var carriedIn int64
+	if current.CarryLoss && last != nil {
+		carriedIn = last.CarriedOut
+	}
+	figures := ComputeFiguresCarrying(gross, fees, AllocateCosts(scoped, revenue, contract), current.ShareBps, carriedIn)
+	if !current.CarryLoss {
+		figures.CarriedOut = 0
+	}
 
 	invoice, err := Invoices(s.db).New()
 	if err != nil {
@@ -265,6 +274,7 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	invoice.CostRatioPPM = figures.CostRatioPPM
 	invoice.ShareBps = figures.ShareBps
 	invoice.Amount = figures.Amount
+	invoice.CarriedIn, invoice.CarriedOut = figures.CarriedIn, figures.CarriedOut
 	invoice.Status = InvoiceNothingDue
 	if figures.Amount > 0 {
 		invoice.Status = InvoiceAvailable

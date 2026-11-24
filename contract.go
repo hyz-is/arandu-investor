@@ -50,6 +50,11 @@ type Contract struct {
 	// only the products listed for it count.
 	AllProducts Flag `db:"all_products"`
 
+	// CarryLoss says a period whose net came out negative keeps the loss and
+	// takes it off the periods that follow, until it is used up. Off, which
+	// is the default, a losing period pays nothing and carries nothing.
+	CarryLoss Flag `db:"carry_loss"`
+
 	// Status is whether this version is the one in force.
 	Status ContractStatus `db:"status"`
 
@@ -257,6 +262,7 @@ func (r ContractResource) ToArray() map[string]any {
 		"share_bps":    r.c.ShareBps,
 		"billing_day":  r.c.BillingDay,
 		"all_products": bool(r.c.AllProducts),
+		"carry_loss":   bool(r.c.CarryLoss),
 		"products":     products,
 		"status":       string(r.c.Status),
 		"file_name":    r.c.FileName,

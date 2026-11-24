@@ -1,5 +1,21 @@
 # Upgrade Guide
 
+## v0.6.3
+
+Run `aru migrate`: two migrations add columns to `investor_contracts` and
+`investor_invoices`. Every existing contract keeps not carrying its losses, every
+existing invoice carried nothing, and no address, table name or exported
+function is removed, so an application that changes nothing behaves as before.
+
+To carry the loss of a contract, register or amend it with
+`ContractRequest.CarryLoss: true`. The migrations are the ones v0.10.0 carries,
+under the same names: moving on to v0.10.0 later runs them as already done.
+
+## v0.6.2
+
+No migration, no new address and no removed symbol. A contract amended to start
+earlier is closed from the earliest start of its versions.
+
 ## v0.5.0
 
 The published views are drawn with the Kyse `v0.45.0` data table, so this

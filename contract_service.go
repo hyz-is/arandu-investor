@@ -45,6 +45,10 @@ type ContractRequest struct {
 	Products    []string
 	FileName    string
 	FileType    string
+
+	// CarryLoss makes a period whose net is negative keep the loss and take it
+	// off the periods that follow, until it is used up. Off by default.
+	CarryLoss bool
 }
 
 // Validate reports the errors per field.
@@ -251,6 +255,7 @@ func (s *InvestorService) writeContract(ctx context.Context, actor security.Subj
 	record.ShareBps = in.ShareBps
 	record.BillingDay = in.BillingDay
 	record.AllProducts = Flag(in.AllProducts)
+	record.CarryLoss = Flag(in.CarryLoss)
 	record.Status = ContractActive
 	record.FileKey = key
 	record.FileName = strings.TrimSpace(in.FileName)

@@ -33,8 +33,11 @@ A contract closes on its billing day (1–28), once a month. Closing the period
    the centavo. It is deposited into their `investor` wallet in
    arandu-wallet, idempotently, and becomes an **invoice**.
 
-A period whose net is zero or negative closes with nothing due, and the loss is
-**not** carried into the next one. An invoice is never summed with the next:
+A period whose net is zero or negative closes with nothing due, and by default
+the loss is **not** carried into the next one. A contract registered with
+`CarryLoss` does carry it: the loss (`Invoice.CarriedOut`) is taken off the next
+periods' net (`Invoice.CarriedIn`) before the share applies, until it is used
+up. An invoice is never summed with the next:
 it is withdrawn whole, with no minimum, and becomes *overdue* once a later
 period closes while it is still unpaid. An entry that arrives late — dated in a
 period already closed — is counted in the next closing, never twice.

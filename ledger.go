@@ -204,6 +204,12 @@ type Invoice struct {
 	ShareBps int64 `db:"share_bps"`
 	Amount   int64 `db:"amount"`
 
+	// CarriedIn is the loss of the earlier periods this one took off its net
+	// before the share, and CarriedOut the loss it leaves for the next. Both
+	// are zero on a contract that does not carry its losses.
+	CarriedIn  int64 `db:"carried_in"`
+	CarriedOut int64 `db:"carried_out"`
+
 	Status InvoiceStatus `db:"status"`
 
 	// WalletOperationID is the deposit that put the amount in the investor's
@@ -232,8 +238,8 @@ const (
 	InvoiceOverdue InvoiceStatus = "overdue"
 	// InvoiceWithdrawn was withdrawn.
 	InvoiceWithdrawn InvoiceStatus = "withdrawn"
-	// InvoiceNothingDue closed a period whose net was zero or negative: no
-	// amount, no withdrawal, and no loss carried into the next period.
+	// InvoiceNothingDue closed a period whose net was zero or negative, or
+	// whose net the carried loss used up: no amount, no withdrawal.
 	InvoiceNothingDue InvoiceStatus = "nothing_due"
 )
 

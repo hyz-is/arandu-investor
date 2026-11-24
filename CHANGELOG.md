@@ -8,6 +8,28 @@ the versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 A published module version is immutable: Go serves it from the proxy forever, so
 a release is corrected by another release and never by moving a tag.
 
+## [0.6.3] - 2026-11-24
+
+A maintenance release of the 0.6 line, for an application that cannot take the
+views of 0.8.0 and later yet: it adds the loss carried forward of 0.10.0 and
+nothing else of it.
+
+### Added
+
+- **Loss carried forward** (`ContractRequest.CarryLoss`, off by default): a
+  period whose net is negative keeps the loss and takes it off the next periods
+  until it is used up, as the contract's "saldo negativo acumulado" asks.
+  `ComputeFiguresCarrying` is the calculation, `Invoice.CarriedIn` and
+  `CarriedOut` the figures, `Contract.CarryLoss` the option, and
+  `Projection.CarriedIn` and `EstimatedCarriedOut` what the open period starts
+  with and would leave. Without the option every figure and amount is what it
+  was.
+- Migrations, run by `aru migrate`: `20261124_0004_add_contract_kind_and_terms`
+  and `20261124_0005_add_invoice_carry_and_withholding`. They are the migrations
+  v0.10.0 carries, under the same names and with the same columns, so an
+  application that moves on to v0.10.0 finds the schema in place; this release
+  reads only the carry columns from them.
+
 ## [0.6.2] - 2026-11-19
 
 ### Fixed
