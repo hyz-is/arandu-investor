@@ -8,6 +8,33 @@ the versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 A published module version is immutable: Go serves it from the proxy forever, so
 a release is corrected by another release and never by moving a tag.
 
+## [0.11.0] - 2026-12-13
+
+### Added
+
+- **Costs can be turned off** (`Config.WithoutCosts`, off by default). For an
+  application whose contracts share the net of the fees alone and whose
+  investors are shown no cost of running it:
+  - a closing and a projection count no declared cost, including one declared
+    before the option was turned on; an invoice closed earlier keeps its figures;
+  - the routes `investor.costs.index`, `investor.admin.costs.index`,
+    `investor.admin.costs.store` and `investor.admin.costs.end` are not
+    registered, so their addresses answer 404;
+  - `CreateCost`, `EndCost`, `Costs` and `AdminCosts` answer `ErrCostsOff`,
+    which wraps `ErrNotFound`, after the policy has decided;
+  - the monthly report has no "Costs" and no "Share of costs" column;
+  - no JSON answer carries `cost`, `costs`, `cost_ratio_ppm`,
+    `projected_costs` or `estimated_cost_ratio_ppm`;
+  - `Boot` does not require the costs' screen (`modules.investor.admin.costs`).
+- `Screen.ShowCosts`, which every published view reads: the statement, the
+  projection, the investor's withdrawals and the admin's investor screen leave
+  out every cost column, figure and sentence when it is false, and `AdminNav`
+  leaves out the link to the costs. A view published by an earlier release
+  still compiles and still draws the costs; publish again, or check
+  `.ShowCosts` in it, to leave them out.
+- The sentences `screen.statement_lead_without_costs` and
+  `screen.projection_lead_without_costs`, in English and Brazilian Portuguese.
+
 ## [0.10.0] - 2026-11-24
 
 ### Added

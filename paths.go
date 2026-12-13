@@ -158,11 +158,37 @@ type route struct {
 	admin              bool
 }
 
-// routeTable is every route of the package, by the name it is registered
-// under. The names never change with the paths: a URL is built from a name,
-// and a name that moved with the language would be a 404 in a template
+// routeTable is every route the configuration registers, by the name it is
+// registered under. The names never change with the paths: a URL is built from
+// a name, and a name that moved with the language would be a 404 in a template
 // somebody else wrote.
 func routeTable(c Config) []route {
+	all := allRoutes(c)
+	if !c.WithoutCosts {
+		return all
+	}
+	// Without costs, their routes are not registered at all: the address
+	// answers 404, as any address the application never had.
+	out := make([]route, 0, len(all))
+	for _, rt := range all {
+		if !costRoutes[rt.name] {
+			out = append(out, rt)
+		}
+	}
+	return out
+}
+
+// costRoutes are the routes of the declared costs, which Config.WithoutCosts
+// leaves out.
+var costRoutes = map[string]bool{
+	"investor.costs.index":       true,
+	"investor.admin.costs.index": true,
+	"investor.admin.costs.store": true,
+	"investor.admin.costs.end":   true,
+}
+
+// allRoutes is every route the package can register.
+func allRoutes(c Config) []route {
 	u := urlsOf(c)
 	const id = "{id}"
 	get, post, put, del := stdhttp.MethodGet, stdhttp.MethodPost, stdhttp.MethodPut, stdhttp.MethodDelete

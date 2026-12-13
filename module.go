@@ -95,6 +95,7 @@ func New(cfg Config, db *data.DB, sessions *security.SessionStore) (*Module, err
 	svc.wallets = cfg.Wallet
 	svc.payer = cfg.Payer
 	svc.withholder = cfg.Withholder
+	svc.withoutCosts = cfg.WithoutCosts
 	svc.activity = cfg.Activity
 	m := &Module{
 		cfg:      cfg,
@@ -222,7 +223,7 @@ func (m *Module) screen(ctx *fhttp.Context, who security.Subject, titleKey strin
 	page := hview.New(ctx, title)
 	page.Title = m.documentTitle(title, page.AppName)
 	page.Authenticated = who.ID != ""
-	sc := Screen{Page: page, Labels: labels, Prefix: m.cfg.Prefix, URLs: m.URLs()}
+	sc := Screen{Page: page, Labels: labels, Prefix: m.cfg.Prefix, URLs: m.URLs(), ShowCosts: !m.cfg.WithoutCosts}
 	if m.cfg.Chrome != nil {
 		chrome, err := m.cfg.Chrome(ctx, ChromeRequest{Title: title, Admin: admin, Subject: who, Page: page})
 		if err != nil {
@@ -349,6 +350,11 @@ func (m *Module) Boot(context.Context) error {
 	}
 	var missing []string
 	for _, name := range ViewNames() {
+		// Without costs, their screen is never drawn, and an application may
+		// leave it unpublished.
+		if m.cfg.WithoutCosts && name == ViewAdminCosts {
+			continue
+		}
 		if !registered[name] {
 			missing = append(missing, name)
 		}
@@ -410,7 +416,7 @@ func (m *Module) index(ctx *fhttp.Context) error {
 		cursor = records[len(records)-1].ID
 	}
 	if ctx.WantsJSON() {
-		return ctx.JSON(stdhttp.StatusOK, collectionFromPointers(records, cursor))
+		return m.json(ctx, stdhttp.StatusOK, collectionFromPointers(records, cursor))
 	}
 	sc, err := m.screen(ctx, who, "screen.admin_investors_title", true)
 	if err != nil {
@@ -443,7 +449,7 @@ func (m *Module) show(ctx *fhttp.Context) error {
 		return err
 	}
 	if ctx.WantsJSON() {
-		return ctx.JSON(stdhttp.StatusOK, resourceFromPointer(record))
+		return m.json(ctx, stdhttp.StatusOK, resourceFromPointer(record))
 	}
 	contracts, err := m.svc.InvestorContracts(ctx.Ctx(), who, record.ID)
 	if err != nil {
@@ -486,7 +492,7 @@ func (m *Module) mine(ctx *fhttp.Context) error {
 		return err
 	}
 	if ctx.WantsJSON() {
-		return ctx.JSON(stdhttp.StatusOK, resourceFromPointer(record))
+		return m.json(ctx, stdhttp.StatusOK, resourceFromPointer(record))
 	}
 	invoices, err := m.svc.InvoiceViews(ctx.Ctx(), who, record.ID)
 	if err != nil {
@@ -628,7 +634,7 @@ func (m *Module) store(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(record.ID))
 	}
-	return ctx.JSON(stdhttp.StatusCreated, resourceFromPointer(record))
+	return m.json(ctx, stdhttp.StatusCreated, resourceFromPointer(record))
 }
 
 // update changes the names and the e-mail of one investor.
@@ -651,7 +657,7 @@ func (m *Module) update(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(record.ID))
 	}
-	return ctx.JSON(stdhttp.StatusOK, resourceFromPointer(record))
+	return m.json(ctx, stdhttp.StatusOK, resourceFromPointer(record))
 }
 
 // suspend leaves one investor out of the closings that follow.
@@ -664,7 +670,7 @@ func (m *Module) suspend(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(record.ID))
 	}
-	return ctx.JSON(stdhttp.StatusOK, resourceFromPointer(record))
+	return m.json(ctx, stdhttp.StatusOK, resourceFromPointer(record))
 }
 
 // reactivate brings one suspended investor back.
@@ -677,7 +683,7 @@ func (m *Module) reactivate(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(record.ID))
 	}
-	return ctx.JSON(stdhttp.StatusOK, resourceFromPointer(record))
+	return m.json(ctx, stdhttp.StatusOK, resourceFromPointer(record))
 }
 
 // contractForm reads a contract or an amendment out of a multipart form: the
@@ -757,7 +763,7 @@ func (m *Module) contracts(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, ContractList{items: items})
+	return m.json(ctx, stdhttp.StatusOK, ContractList{items: items})
 }
 
 // myContracts answers the contracts of the investor who is asking.
@@ -771,7 +777,7 @@ func (m *Module) myContracts(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, ContractList{items: items})
+	return m.json(ctx, stdhttp.StatusOK, ContractList{items: items})
 }
 
 // storeContract registers the original version of a contract.
@@ -791,7 +797,7 @@ func (m *Module) storeContract(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(record.InvestorID))
 	}
-	return ctx.JSON(stdhttp.StatusCreated, NewContractResource(*record, cleanProducts(in.Products)))
+	return m.json(ctx, stdhttp.StatusCreated, NewContractResource(*record, cleanProducts(in.Products)))
 }
 
 // amendContract registers a new version of a contract.
@@ -811,7 +817,7 @@ func (m *Module) amendContract(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(record.InvestorID))
 	}
-	return ctx.JSON(stdhttp.StatusCreated, NewContractResource(*record, cleanProducts(in.Products)))
+	return m.json(ctx, stdhttp.StatusCreated, NewContractResource(*record, cleanProducts(in.Products)))
 }
 
 // contractFile streams the signed copy of one contract version, as a download.
@@ -847,7 +853,7 @@ func (m *Module) statement(ctx *fhttp.Context) error {
 		return err
 	}
 	if ctx.WantsJSON() {
-		return ctx.JSON(stdhttp.StatusOK, statementResource{st})
+		return m.json(ctx, stdhttp.StatusOK, statementResource{st})
 	}
 	sc, err := m.investorScreen(ctx, who, "screen.statement_title", SectionContract)
 	if err != nil {
@@ -875,7 +881,7 @@ func (m *Module) projection(ctx *fhttp.Context) error {
 		return err
 	}
 	if ctx.WantsJSON() {
-		return ctx.JSON(stdhttp.StatusOK, projectionResource{p})
+		return m.json(ctx, stdhttp.StatusOK, projectionResource{p})
 	}
 	sc, err := m.investorScreen(ctx, who, "screen.projection_title", SectionContract)
 	if err != nil {
@@ -911,7 +917,7 @@ func (m *Module) adminCosts(ctx *fhttp.Context) error {
 		return err
 	}
 	if ctx.WantsJSON() {
-		return ctx.JSON(stdhttp.StatusOK, costsResource(views))
+		return m.json(ctx, stdhttp.StatusOK, costsResource(views))
 	}
 	sc, err := m.screen(ctx, who, "screen.admin_costs_title", true)
 	if err != nil {
@@ -941,7 +947,7 @@ func (m *Module) entries(ctx *fhttp.Context) error {
 		for _, e := range rows {
 			items = append(items, entryFields(*e))
 		}
-		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items, "total": total})
+		return m.json(ctx, stdhttp.StatusOK, fieldsResource{"items": items, "total": total})
 	}
 	if page < 1 {
 		page = 1
@@ -969,7 +975,7 @@ func (m *Module) costs(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, costsResource(views))
+	return m.json(ctx, stdhttp.StatusOK, costsResource(views))
 }
 
 // myInvoices answers the invoices of the investor who is asking.
@@ -983,7 +989,7 @@ func (m *Module) myInvoices(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, invoiceViewsResource(list))
+	return m.json(ctx, stdhttp.StatusOK, invoiceViewsResource(list))
 }
 
 // withdrawInvoice asks for one invoice to be paid out, whole, to the account
@@ -997,7 +1003,7 @@ func (m *Module) withdrawInvoice(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().MyWithdrawals())
 	}
-	return ctx.JSON(stdhttp.StatusCreated, invoiceViewsResource([]InvoiceView{*view}))
+	return m.json(ctx, stdhttp.StatusCreated, invoiceViewsResource([]InvoiceView{*view}))
 }
 
 // invoices answers one investor's invoices, for the admin.
@@ -1007,7 +1013,7 @@ func (m *Module) invoices(ctx *fhttp.Context) error {
 	if err != nil {
 		return err
 	}
-	return ctx.JSON(stdhttp.StatusOK, invoiceViewsResource(list))
+	return m.json(ctx, stdhttp.StatusOK, invoiceViewsResource(list))
 }
 
 // invoiceRPA streams the RPA of an invoice that held a retention at source.
@@ -1118,7 +1124,7 @@ func (m *Module) storeEntry(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Entries())
 	}
-	return ctx.JSON(stdhttp.StatusCreated, entryResource{*e})
+	return m.json(ctx, stdhttp.StatusCreated, entryResource{*e})
 }
 
 // occurredAt is when a typed entry happened: the instant the API sends, or
@@ -1149,7 +1155,7 @@ func (m *Module) reverseEntry(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Entries())
 	}
-	return ctx.JSON(stdhttp.StatusCreated, entryResource{*e})
+	return m.json(ctx, stdhttp.StatusCreated, entryResource{*e})
 }
 
 // storeCost declares a cost.
@@ -1171,7 +1177,7 @@ func (m *Module) storeCost(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().AdminCosts())
 	}
-	return ctx.JSON(stdhttp.StatusCreated, costsResource([]CostView{{Item: *c}}))
+	return m.json(ctx, stdhttp.StatusCreated, costsResource([]CostView{{Item: *c}}))
 }
 
 // endCost ends a cost on the day given.
@@ -1184,7 +1190,7 @@ func (m *Module) endCost(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().AdminCosts())
 	}
-	return ctx.JSON(stdhttp.StatusOK, costsResource([]CostView{{Item: *c}}))
+	return m.json(ctx, stdhttp.StatusOK, costsResource([]CostView{{Item: *c}}))
 }
 
 // closeContract closes one contract's period up to ?as_of (today when absent).
@@ -1201,7 +1207,7 @@ func (m *Module) closeContract(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Investor(inv.InvestorID))
 	}
-	return ctx.JSON(stdhttp.StatusCreated, invoicesResource([]*Invoice{inv}))
+	return m.json(ctx, stdhttp.StatusCreated, invoicesResource([]*Invoice{inv}))
 }
 
 // closeDue closes every contract due on the day.
@@ -1218,7 +1224,7 @@ func (m *Module) closeDue(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Entries())
 	}
-	return ctx.JSON(stdhttp.StatusOK, closingsResource{closed: closed, failed: failed})
+	return m.json(ctx, stdhttp.StatusOK, closingsResource{closed: closed, failed: failed})
 }
 
 // storePayoutAccount declares an account the asking investor is paid into: a
@@ -1244,7 +1250,7 @@ func (m *Module) storePayoutAccount(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().MyWithdrawals())
 	}
-	return ctx.JSON(stdhttp.StatusCreated, fieldsResource{"id": account.ID, "kind": account.Kind, "label": account.Label})
+	return m.json(ctx, stdhttp.StatusCreated, fieldsResource{"id": account.ID, "kind": account.Kind, "label": account.Label})
 }
 
 // invoiceReceipt streams the receipt of an invoice's paid withdrawal.
@@ -1283,7 +1289,7 @@ func (m *Module) withdrawals(ctx *fhttp.Context) error {
 				"requested_at": w.Request.RequestedAt.UTC().Format(time.RFC3339),
 			})
 		}
-		return ctx.JSON(stdhttp.StatusOK, fieldsResource{"items": items})
+		return m.json(ctx, stdhttp.StatusOK, fieldsResource{"items": items})
 	}
 	sc, err := m.screen(ctx, who, "screen.admin_withdrawals_title", true)
 	if err != nil {
@@ -1305,7 +1311,7 @@ func (m *Module) startWithdrawal(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Withdrawals())
 	}
-	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
+	return m.json(ctx, stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
 }
 
 // payWithdrawal records that an investor's withdrawal was paid, with the
@@ -1332,7 +1338,7 @@ func (m *Module) payWithdrawal(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Withdrawals())
 	}
-	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
+	return m.json(ctx, stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
 }
 
 // rejectWithdrawal refuses an investor's withdrawal with a reason.
@@ -1345,7 +1351,7 @@ func (m *Module) rejectWithdrawal(ctx *fhttp.Context) error {
 	if !ctx.WantsJSON() {
 		return ctx.Redirect(m.URLs().Withdrawals())
 	}
-	return ctx.JSON(stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
+	return m.json(ctx, stdhttp.StatusOK, fieldsResource{"id": req.ID, "status": string(req.Status)})
 }
 
 // asOf is the day a closing runs as of: the input's, or today in the

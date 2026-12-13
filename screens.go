@@ -493,13 +493,17 @@ func withdrawalRows(u URLs, l Labels, list []InvestorWithdrawal, loc *time.Locat
 }
 
 // AdminNav is the bar on top of every admin screen: the four lists the admin
-// works in, the current one marked.
+// works in, the current one marked; three when the costs are off.
 func (s Screen) AdminNav(current string) template.HTML {
 	var b strings.Builder
 	b.WriteString(`<nav class="flex flex-wrap items-center gap-1 border-b pb-3" aria-label="` + template.HTMLEscapeString(s.Labels.T("noun.investors")) + `">`)
-	for _, item := range []struct{ key, path string }{
+	items := []struct{ key, path string }{
 		{"investors", s.URLs.Investors()}, {"entries", s.URLs.Entries()}, {"costs", s.URLs.AdminCosts()}, {"withdrawals", s.URLs.Withdrawals()},
-	} {
+	}
+	for _, item := range items {
+		if item.key == "costs" && !s.ShowCosts {
+			continue
+		}
 		b.WriteString(string(components.Link(components.LinkProps{
 			Label: s.Labels.T("noun." + item.key), URL: item.path,
 			Variant: "hover", Current: item.key == current,

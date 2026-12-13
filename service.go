@@ -69,6 +69,9 @@ type InvestorService struct {
 	// withholder computes the retention at source, Config.Withholder; nil
 	// means DefaultWithholder.
 	withholder Withholder
+	// withoutCosts is Config.WithoutCosts: no declared cost is read, counted
+	// or declared.
+	withoutCosts bool
 	// activity is arandu-activitylog's logger, Config.Activity; nil records
 	// nothing. describe turns an event into the sentence the entry carries.
 	activity *activitylog.Logger

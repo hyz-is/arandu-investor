@@ -52,6 +52,19 @@ func module(t *testing.T) *investor.Module {
 	return m
 }
 
+// moduleWithoutCosts is module with Config.WithoutCosts.
+func moduleWithoutCosts(t *testing.T) *investor.Module {
+	t.Helper()
+
+	sessions := security.NewSessionStore([]byte(sessionKey), time.Hour, false, security.NewMemoryBackend())
+	handle := data.Wrap(nil, data.DialectSQLite)
+	m, err := investor.New(investor.Config{Files: testDisk(t), Wallet: testWallet(t, handle), WithoutCosts: true}, handle, sessions)
+	if err != nil {
+		t.Fatalf("building the module without costs: %v", err)
+	}
+	return m
+}
+
 // TestTheModuleDeclaresWhatItPublishes holds the contract itself: the module is
 // asked for its files the way it is asked for its migrations, through an
 // optional interface it either answers or does not.
@@ -232,10 +245,20 @@ func TestTheModuleRefusesToBootUntilItsViewsAreLinked(t *testing.T) {
 	}
 
 	// What the compiled view does from init(), done here because there is no
-	// compiled view in a package that is not an application.
+	// compiled view in a package that is not an application. The costs' screen
+	// comes last: an application that turned the costs off boots without it.
 	for _, name := range names {
-		view.Register(name, func(io.Writer, any) error { return nil })
+		if name != investor.ViewAdminCosts {
+			view.Register(name, func(io.Writer, any) error { return nil })
+		}
 	}
+	if err := moduleWithoutCosts(t).Boot(ctx); err != nil {
+		t.Fatalf("the module without costs refused to boot without the costs' screen: %v", err)
+	}
+	if err := m.Boot(ctx); err == nil || !strings.Contains(err.Error(), investor.ViewAdminCosts) {
+		t.Fatalf("the module with the costs booted without the costs' screen: %v", err)
+	}
+	view.Register(investor.ViewAdminCosts, func(io.Writer, any) error { return nil })
 
 	if err := m.Boot(ctx); err != nil {
 		t.Fatalf("the module refused to boot with every view linked: %v", err)

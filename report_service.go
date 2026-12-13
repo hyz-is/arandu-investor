@@ -56,7 +56,7 @@ func dash(s string) string {
 
 // MonthlyReport writes, as .xlsx, the invoices of one investor whose period
 // closed in the month, and the entries each one counted with its share of the
-// costs.
+// costs. With Config.WithoutCosts the report has no cost column.
 func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subject, investorID string, year, month int, w io.Writer) error {
 	if year < 2000 || month < 1 || month > 12 {
 		return validation.Errors{"period": {message("report_month")}}
@@ -87,8 +87,12 @@ func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subj
 		withheld = withheld || inv.WithholdingMonth != ""
 		carried = carried || inv.CarriedIn != 0 || inv.CarriedOut != 0
 	}
-	header := rowOf(bold(l.T("field.period")), bold(l.T("field.gross")), bold(l.T("field.fees")), bold(l.T("field.costs")),
-		bold(l.T("field.net")))
+	costs := !s.withoutCosts
+	header := rowOf(bold(l.T("field.period")), bold(l.T("field.gross")), bold(l.T("field.fees")))
+	if costs {
+		header = append(header, bold(l.T("field.costs")))
+	}
+	header = append(header, bold(l.T("field.net")))
 	if carried {
 		header = append(header, bold(l.T("report.carried_in")), bold(l.T("report.carried_out")))
 	}
@@ -104,16 +108,21 @@ func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subj
 		blankRow(),
 		header,
 	}}
-	detail := sheet{name: l.T("report.entries_sheet"), rows: [][]cell{
-		rowOf(bold(l.T("field.occurred_on")), bold(l.T("field.product")), bold(l.T("field.kind")), bold(l.T("field.description")),
-			bold(l.T("report.gross")), bold(l.T("field.fee")), bold(l.T("field.fee_detail")), bold(l.T("field.cost_share")),
-			bold(l.T("field.line_net"))),
-	}}
+	detailHeader := rowOf(bold(l.T("field.occurred_on")), bold(l.T("field.product")), bold(l.T("field.kind")), bold(l.T("field.description")),
+		bold(l.T("report.gross")), bold(l.T("field.fee")), bold(l.T("field.fee_detail")))
+	if costs {
+		detailHeader = append(detailHeader, bold(l.T("field.cost_share")))
+	}
+	detail := sheet{name: l.T("report.entries_sheet"), rows: [][]cell{append(detailHeader, bold(l.T("field.line_net")))}}
 	var total int64
 	for _, inv := range invoices {
 		line := rowOf(
 			text(l.line("report.period", translation.Replace{"from": string(inv.PeriodStart), "to": string(inv.PeriodEnd.AddDays(-1))})),
-			money(inv.Gross), money(inv.Fees), money(inv.Costs), money(inv.Net))
+			money(inv.Gross), money(inv.Fees))
+		if costs {
+			line = append(line, money(inv.Costs))
+		}
+		line = append(line, money(inv.Net))
 		if carried {
 			line = append(line, money(inv.CarriedIn), money(inv.CarriedOut))
 		}
@@ -144,12 +153,19 @@ func (s *InvestorService) MonthlyReport(ctx context.Context, actor security.Subj
 			if e.Gross > 0 {
 				cost = roundDiv(e.Gross*inv.CostRatioPPM, 1_000_000)
 			}
-			detail.rows = append(detail.rows, rowOf(
+			row := rowOf(
 				text(string(e.OccurredOn)), text(e.ProductID), text(l.Kind(e.Kind)), text(e.Description),
-				money(e.Gross), money(e.Fee), text(e.FeeDetail), money(cost), money(e.Gross-e.Fee-cost)))
+				money(e.Gross), money(e.Fee), text(e.FeeDetail))
+			if costs {
+				row = append(row, money(cost))
+			}
+			detail.rows = append(detail.rows, append(row, money(e.Gross-e.Fee-cost)))
 		}
 	}
-	totalRow := rowOf(bold(l.T("report.month_total")), text(""), text(""), text(""), text(""))
+	totalRow := rowOf(bold(l.T("report.month_total")), text(""), text(""), text(""))
+	if costs {
+		totalRow = append(totalRow, text(""))
+	}
 	if carried {
 		totalRow = append(totalRow, text(""), text(""))
 	}

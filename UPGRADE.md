@@ -1,5 +1,27 @@
 # Upgrade Guide
 
+## v0.11.0
+
+No migration, and nothing is removed: an application that changes nothing keeps
+the costs, with the same figures, routes, screens, reports and answers.
+
+What an application may choose to do:
+
+- **Turn the costs off.** Set `WithoutCosts: true` in `investor.Config`. The
+  routes of the costs are then not registered (404), a closing counts no
+  declared cost, the monthly report has no cost column and no JSON answer
+  carries a cost field. A test that lists the routes an application registers
+  drops `investor.costs.index` and the three `investor.admin.costs.*`.
+- **Views.** `Screen.ShowCosts` is new. Views published by an earlier release
+  keep drawing the costs (their figures are zero once the costs are off): publish
+  again with `aru vendor:publish --tag=view --apply`, or, in copies the
+  application edited, put the cost columns, figures and sentences behind
+  `.ShowCosts` (`data.ShowCosts` inside a `@go` block). With the costs off the
+  module boots without `modules.investor.admin.costs`, so an application may
+  delete that view.
+- **Messages.** The shipped catalogues gained
+  `screen.statement_lead_without_costs` and `screen.projection_lead_without_costs`.
+
 ## v0.10.0
 
 Run `aru migrate`: five migrations add columns and one table. Every existing

@@ -83,6 +83,17 @@ type Config struct {
 	// income report. Optional: left empty, the report prints a dash.
 	Payer Payer
 
+	// WithoutCosts turns the declared costs off, for an application whose
+	// contracts share the net of the fees alone and whose investors are shown
+	// no cost of running it. A closing and a projection count no declared
+	// cost; the routes of the costs, the investor's and the admin's, are not
+	// registered, so their addresses answer 404; the service's cost methods
+	// answer ErrCostsOff; the monthly report has no cost column; every screen
+	// is drawn with Screen.ShowCosts false; and no JSON answer carries a cost
+	// field. An invoice closed while the costs were on keeps its figures.
+	// False, the zero value, keeps the costs as earlier releases did.
+	WithoutCosts bool
+
 	// Translator is the application's own catalogue, asked before the one this
 	// package ships, key by key: "investor.screen.dashboard_title". Optional.
 	Translator *translation.Translator

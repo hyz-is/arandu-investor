@@ -218,6 +218,11 @@ func (s *InvestorService) ReverseEntry(ctx context.Context, actor security.Subje
 	return record, nil
 }
 
+// ErrCostsOff is what a cost method answers when Config.WithoutCosts turned the
+// declared costs off. It wraps ErrNotFound, so the router answers it with 404,
+// as it answers an address the application never had.
+var ErrCostsOff = fmt.Errorf("investor: the declared costs are off in this application: %w", ErrNotFound)
+
 // CostRequest declares one cost of running the application.
 type CostRequest struct {
 	Name        string
@@ -273,6 +278,9 @@ func (s *InvestorService) CreateCost(ctx context.Context, actor security.Subject
 	g, err := security.Authorize(ctx, s.policy, actor, CostsManage, Investor{})
 	if err != nil {
 		return nil, err
+	}
+	if s.withoutCosts {
+		return nil, ErrCostsOff
 	}
 	record, err := CostItems(s.db).New()
 	if err != nil {
@@ -338,6 +346,9 @@ func (s *InvestorService) EndCost(ctx context.Context, actor security.Subject, c
 	if err != nil {
 		return nil, err
 	}
+	if s.withoutCosts {
+		return nil, ErrCostsOff
+	}
 	record, err := CostItems(s.db).WhereKey(costID).First(ctx, g)
 	if err != nil {
 		return nil, err
@@ -375,6 +386,9 @@ func (s *InvestorService) Costs(ctx context.Context, actor security.Subject) ([]
 	if err != nil {
 		return nil, err
 	}
+	if s.withoutCosts {
+		return nil, ErrCostsOff
+	}
 	// The probe for DashboardView answers yes to anybody signed in; the costs
 	// are shown to the admin and to the investors, so somebody who is neither
 	// is refused on their row.
@@ -394,7 +408,12 @@ func (s *InvestorService) Costs(ctx context.Context, actor security.Subject) ([]
 }
 
 // loadCosts reads every cost and its products, after the caller authorized.
+// Without costs it reads nothing and answers none, so a closing and a
+// projection count none.
 func (s *InvestorService) loadCosts(ctx context.Context, g security.Grant) ([]CostView, error) {
+	if s.withoutCosts {
+		return nil, nil
+	}
 	items, err := CostItems(s.db).OrderBy("starts_on").OrderBy("id").Get(ctx, g)
 	if err != nil {
 		return nil, err

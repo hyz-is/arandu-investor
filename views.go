@@ -239,6 +239,11 @@ type Screen struct {
 	// the section on show marked, and empty on the admin's.
 	Section  string
 	Sections []SectionLink
+	// ShowCosts says the declared costs are part of the application's books,
+	// so a screen draws their columns, figures and links. It is false when
+	// Config.WithoutCosts turned them off, and a published view leaves every
+	// cost out then.
+	ShowCosts bool
 
 	chrome any
 }

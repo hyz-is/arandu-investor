@@ -112,9 +112,11 @@ func invoicesTable(data InvestorData) components.DataTableProps {
 			{Text: i.Period},
 			{Text: i.Gross},
 			{Text: i.Fees},
-			{Text: i.Costs},
-			{Text: i.Net},
 		}
+		if data.ShowCosts {
+			cells = append(cells, components.TableCell{Text: i.Costs})
+		}
+		cells = append(cells, components.TableCell{Text: i.Net})
 		if retained {
 			cells = append(cells, components.TableCell{Text: i.Part}, components.TableCell{Text: i.INSS}, components.TableCell{Text: i.IRRF})
 		}
@@ -128,9 +130,13 @@ func invoicesTable(data InvestorData) components.DataTableProps {
 		{Label: data.Labels.T("field.period"), Key: "period"},
 		{Label: data.Labels.T("field.gross"), Key: "gross", Hideable: true, Align: "end"},
 		{Label: data.Labels.T("field.fees"), Key: "fees", Hideable: true, Align: "end"},
-		{Label: data.Labels.T("field.costs"), Key: "costs", Hideable: true, Align: "end"},
-		{Label: data.Labels.T("field.net"), Key: "net", Align: "end"},
 	}
+	if data.ShowCosts {
+		columns = append(columns, components.TableColumn{Label: data.Labels.T("field.costs"), Key: "costs", Hideable: true, Align: "end"})
+	}
+	columns = append(columns,
+		components.TableColumn{Label: data.Labels.T("field.net"), Key: "net", Align: "end"},
+	)
 	if retained {
 		columns = append(columns,
 			components.TableColumn{Label: data.Labels.T("report.part"), Key: "part", Hideable: true, Align: "end"},

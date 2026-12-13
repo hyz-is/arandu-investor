@@ -50,7 +50,11 @@ func projectionTable(data ProjectionData) components.DataTableProps {
 		<div>
 			<p class="text-muted-foreground text-xs font-medium uppercase tracking-wide">{{ .Labels.T("noun.contract") }} {{ .Contract.Number }} · v{{ .Contract.Version }} · {{ .Contract.Kind }} · {{ .Contract.Share }}</p>
 			<h1 class="mt-1 text-2xl font-semibold tracking-tight">{{ .Labels.T("screen.projection_title") }}</h1>
+			@if(.ShowCosts)
 			<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.projection_lead") }}</p>
+			@else
+			<p class="text-muted-foreground mt-1 max-w-prose text-sm">{{ .Labels.T("screen.projection_lead_without_costs") }}</p>
+			@endif
 			<p class="mt-2 text-sm font-medium">{{ .PeriodStart }} a {{ .PeriodEnd }}</p>
 		</div>
 		<nav class="flex flex-wrap items-center gap-2">
@@ -62,8 +66,10 @@ func projectionTable(data ProjectionData) components.DataTableProps {
 	<dl class="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.gross") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Gross }}</dd></div>
 		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.fees") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Fees }}</dd></div>
+		@if(.ShowCosts)
 		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("screen.projection_costs") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .ProjectedCosts }}</dd></div>
 		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("field.ratio") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .Ratio }}</dd></div>
+		@endif
 		<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("screen.estimated_net") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .EstimatedNet }}</dd></div>
 		@if(.CarriedIn != "")
 			<div class="card p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("screen.carried_loss") }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ .CarriedIn }}</dd></div>
@@ -78,7 +84,9 @@ func projectionTable(data ProjectionData) components.DataTableProps {
 		<div class="card border-primary p-4"><dt class="text-muted-foreground text-xs">{{ .Labels.T("screen.estimated_amount") }}</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{ .EstimatedAmount }}</dd></div>
 	</dl>
 
+	@if(.ShowCosts)
 	<div class="mt-8">{!! components.DataTable(projectionTable(.)) !!}</div>
 	<p class="text-muted-foreground mt-3 text-xs">{{ .Labels.T("screen.estimate_note") }}</p>
+	@endif
 </section>
 @endsection

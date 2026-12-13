@@ -160,6 +160,18 @@ leaking into the contracts that cover everything else. `JoinProduct` brings it
 back and `SeparateProducts` lists them; the change counts from the closings
 made after it. Nothing is separate by default.
 
+## Without costs
+
+An application whose contracts share the net of the fees alone, and whose
+investors are shown no cost of running it, sets `Config.WithoutCosts`. Then a
+closing and a projection count no declared cost (net = gross − fees); the
+routes of the costs, the investor's and the admin's, are not registered and
+answer 404; the service's cost methods answer `ErrCostsOff`; the monthly report
+has no cost column; no JSON answer carries a cost field; and every screen gets
+`Screen.ShowCosts` false, which the published views read to leave out the cost
+columns, figures and the link to the costs. An invoice closed while the costs
+were on keeps its figures. The default keeps the costs as they always were.
+
 ## Install
 
 It needs arandu-wallet v0.13.0 or newer, which brings the withdrawal requests
@@ -403,6 +415,7 @@ field by its label ("Chave PIX: Preencha este campo.").
 | `PageSize` | no | rows per page. Defaults to 25, refused above 200. |
 | `Location` | no | the timezone days are counted in. Defaults to `America/Sao_Paulo`. |
 | `Payer` | no | the paying company, printed on the income report. |
+| `WithoutCosts` | no | turns the declared costs off (see [Without costs](#without-costs)). False keeps them. |
 | `Translator` | no | the application's catalogue, asked before the shipped one. |
 | `Locale` | no | the language of every screen, message, report and activity description (`"pt-BR"`). Empty follows the request, then English. |
 | `TitleSeparator` | no | joins a screen's title to the application's `APP_NAME` in the document title (`" — "` gives "Saques dos investidores — Alpr.sh"). Empty titles a screen with its own title. |
@@ -449,7 +462,7 @@ field to a JSON client).
 | `POST` | `/investor/me/payout-accounts` | declare a PIX key, or a bank account with `kind=bank` |
 | `GET` | `/investor/me/reports/{year}[/{month}]` | income report, monthly report |
 | `GET` | `/investor/contracts/{id}/statement`, `/projection`, `/file` | a contract's statement, open period, signed copy |
-| `GET` | `/investor/costs` | the declared costs |
+| `GET` | `/investor/costs` | the declared costs (not registered with `WithoutCosts`) |
 | `POST` | `/investor/invoices/{id}/withdrawal` | ask for an invoice to be paid |
 | `GET` | `/investor/invoices/{id}/receipt` | the receipt of a paid withdrawal |
 | `GET`, `POST` | `/investor/admin/investors` | the registry, register an investor |
@@ -461,7 +474,7 @@ field to a JSON client).
 | `POST` | `/investor/admin/closings/due` | close every contract due on a day |
 | `GET`, `POST` | `/investor/admin/entries` | the books, a typed entry |
 | `POST` | `/investor/admin/entries/{id}/reversal` | reverse an entry |
-| `GET`, `POST` | `/investor/admin/costs` | the costs, declare one |
+| `GET`, `POST` | `/investor/admin/costs` | the costs, declare one (not registered with `WithoutCosts`) |
 | `POST` | `/investor/admin/costs/{id}/end` | end a cost |
 | `GET` | `/investor/admin/investors/{id}/invoices`, `/reports/{year}[/{month}]` | one investor's invoices and reports |
 | `GET` | `/investor/admin/withdrawals` | the withdrawal queue |

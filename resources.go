@@ -2,6 +2,8 @@ package investor
 
 import (
 	"time"
+
+	fhttp "github.com/arandu-io/framework/http"
 )
 
 // The responses of the books: declared lists of fields, never the entities,
@@ -190,3 +192,59 @@ type fieldsResource map[string]any
 
 func (r fieldsResource) ToArray() map[string]any { return r }
 func (r fieldsResource) With() map[string]any    { return nil }
+
+// jsonResource is what a handler answers a JSON client with: the contract
+// fhttp.Context.JSON takes.
+type jsonResource interface {
+	ToArray() map[string]any
+	With() map[string]any
+}
+
+// json answers a JSON client with the resource, and with Config.WithoutCosts
+// without any field that speaks of the declared costs.
+func (m *Module) json(ctx *fhttp.Context, status int, r jsonResource) error {
+	if m.cfg.WithoutCosts {
+		r = costless{r}
+	}
+	return ctx.JSON(status, r)
+}
+
+// costFields are the fields of a response that speak of the declared costs:
+// an invoice's, a statement's and a projection's.
+var costFields = []string{"cost", "costs", "cost_ratio_ppm", "projected_costs", "estimated_cost_ratio_ppm"}
+
+// costless is a response with every cost field taken out, at any depth.
+type costless struct{ r jsonResource }
+
+func (c costless) ToArray() map[string]any { return withoutCostFields(c.r.ToArray()) }
+func (c costless) With() map[string]any    { return c.r.With() }
+
+// withoutCostFields takes the cost fields out of a response's fields and out
+// of every object nested in them.
+func withoutCostFields(fields map[string]any) map[string]any {
+	for _, key := range costFields {
+		delete(fields, key)
+	}
+	for key, value := range fields {
+		fields[key] = withoutCostValue(value)
+	}
+	return fields
+}
+
+func withoutCostValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return withoutCostFields(v)
+	case []map[string]any:
+		for i := range v {
+			v[i] = withoutCostFields(v[i])
+		}
+		return v
+	case []any:
+		for i := range v {
+			v[i] = withoutCostValue(v[i])
+		}
+		return v
+	}
+	return value
+}

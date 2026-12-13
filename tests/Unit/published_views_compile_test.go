@@ -150,7 +150,11 @@ func main() {
 			{Key: investor.SectionWithdrawals, Label: "Saques", URL: urls.MyWithdrawals()},
 			{Key: investor.SectionContract, Label: "Contrato", URL: urls.MyContract()},
 			{Key: investor.SectionReports, Label: "Relatórios", URL: urls.MyReports()},
-		}}
+		}, ShowCosts: true}
+	// noCosts is the same screen in an application that turned the costs off:
+	// every screen leaves them out.
+	noCosts := sc
+	noCosts.ShowCosts = false
 	contract := investor.ContractRow{ID: "c1", Number: "C-001", Share: "15,00%", Products: "Toda a aplicação", Status: "Ativo",
 		Starts: "01/10/2026", Ends: "em aberto", Period: "01/10/2026 — em aberto", Version: 1, BillingDay: 20, Active: true,
 		StatementURL: "/investidor/contracts/c1/statement", ProjectionURL: "/investidor/contracts/c1/projection",
@@ -230,8 +234,50 @@ func main() {
 			[]string{"Saques dos investidores", "/investidor/admin/withdrawals/w1/processing", "/investidor/admin/withdrawals/w2/payment", "end_to_end_id",
 				"Marcar como pago", "multipart/form-data", "/investidor/admin/withdrawals/w1/rejection"}},
 	}
-	failed := false
+	costless := []struct {
+		name   string
+		data   any
+		want   []string
+		absent []string
+	}{
+		// The same screens with the costs off: no column, figure, sentence or
+		// link of the costs, and the rest still drawn.
+		{investor.ViewWithdrawals, investor.WithdrawalsPageData{Screen: noCosts, Investor: "Ana Souza", Document: "529.982.247-25",
+			Available: "R$ 129,00", Held: "R$ 0,00", Invoices: []investor.InvoiceRow{invoice}},
+			[]string{"Saques", "R$ 860,00", "R$ 129,00"}, []string{"Custos", "R$ 100,00"}},
+		{investor.ViewStatement, investor.StatementPageData{Screen: noCosts, Contract: contract,
+			Rows: []investor.StatementRow{{ID: "e1", Day: "05/10/2026", Product: "loccrm", Kind: "Venda", Description: "Plano",
+				Gross: "R$ 199,00", Fee: "R$ 7,98", Cost: "R$ 19,90", Net: "R$ 171,12", Estimate: true}},
+			Gross: "R$ 199,00", Fees: "R$ 7,98", Costs: "R$ 19,90", Net: "R$ 171,12", URL: contract.StatementURL, HasEstimates: true},
+			[]string{"Extrato", "R$ 171,12", "loccrm"}, []string{"custo", "Custo", "R$ 19,90"}},
+		{investor.ViewProjection, investor.ProjectionPageData{Screen: noCosts, Contract: contract, PeriodStart: "20/10/2026", PeriodEnd: "19/11/2026",
+			Costs: []investor.ProjectedCostRow{{Name: "Servidor GPU", Category: "Infra", Recurrence: "Mensal", Scope: "Toda a aplicação", Amount: "R$ 600,00"}},
+			Gross: "R$ 0,00", Fees: "R$ 0,00", ProjectedCosts: "R$ 600,00", Ratio: "0,00%", EstimatedNet: "R$ 0,00", EstimatedAmount: "R$ 0,00"},
+			[]string{"Projeção do período", "20/10/2026", "Líquido estimado"}, []string{"custo", "Custo", "Servidor GPU", "R$ 600,00"}},
+		{investor.ViewAdminInvestor, investor.AdminInvestorPageData{Screen: noCosts, Investor: investorRow,
+			Contracts: []investor.ContractRow{contract}, Invoices: []investor.InvoiceRow{invoice},
+			ContractStoreURL: "/investidor/admin/investors/v1/contracts", UpdateURL: "/investidor/admin/investors/v1",
+			SuspensionURL: "/investidor/admin/investors/v1/suspension", ReportsURL: "/investidor/admin/investors/v1/reports",
+			Year: 2026, Month: 10, Today: "2026-10-12"},
+			[]string{"Ana Souza", "R$ 860,00", "/investidor/admin/entries"}, []string{"Custos", "R$ 100,00", "/investidor/admin/costs"}},
+		{investor.ViewAdminInvestors, investor.AdminInvestorsPageData{Screen: noCosts, Rows: []investor.InvestorRow{investorRow},
+			StoreURL: "/investidor/admin/investors"},
+			[]string{"Ana Souza", "/investidor/admin/withdrawals"}, []string{"Custos", "/investidor/admin/costs"}},
+	}
+	type check struct {
+		name         string
+		data         any
+		want, absent []string
+	}
+	checks := make([]check, 0, len(pages)+len(costless))
 	for _, p := range pages {
+		checks = append(checks, check{name: p.name, data: p.data, want: p.want})
+	}
+	for _, p := range costless {
+		checks = append(checks, check{name: p.name, data: p.data, want: p.want, absent: p.absent})
+	}
+	failed := false
+	for _, p := range checks {
 		rec := httptest.NewRecorder()
 		if err := view.NewRenderer().Render(context.Background(), rec, 200, p.name, p.data); err != nil {
 			fmt.Printf("%s: %v\n", p.name, err)
@@ -242,6 +288,13 @@ func main() {
 		for _, want := range p.want {
 			if !strings.Contains(body, want) {
 				fmt.Printf("%s: the page does not say %q\n", p.name, want)
+				failed = true
+			}
+		}
+		for _, refused := range p.absent {
+			if at := strings.Index(body, refused); at >= 0 {
+				from, to := max(at-60, 0), min(at+60, len(body))
+				fmt.Printf("%s: the page says %q, which it leaves out: %s\n", p.name, refused, body[from:to])
 				failed = true
 			}
 		}

@@ -424,6 +424,9 @@ func (s *InvestorService) AdminCosts(ctx context.Context, actor security.Subject
 	if err != nil {
 		return nil, err
 	}
+	if s.withoutCosts {
+		return nil, ErrCostsOff
+	}
 	if _, err := CostItems(s.db).Count(ctx, g); err != nil {
 		return nil, err
 	}
