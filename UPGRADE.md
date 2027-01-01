@@ -1,5 +1,20 @@
 # Upgrade Guide
 
+## v0.11.1
+
+No migration and no change of API. What a closing does changes in one case: a
+billing day that is not after the day the contract was registered closes
+nothing.
+
+- `Close` answers a validation error on `period` for it, and `CloseDue` leaves
+  the contract out of both answers. An application that registers a contract
+  late and closes its past periods one by one gets a single first invoice
+  instead, on the first billing day after the registration, over the whole time
+  since the contract started.
+- `CloseDue` no longer reports in `failed` a contract that has no ended period.
+- Invoices already closed are not touched. A test that registers a contract and
+  closes a past period has to date the registration (`created_at`) before it.
+
 ## v0.11.0
 
 No migration, and nothing is removed: an application that changes nothing keeps

@@ -8,6 +8,23 @@ the versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 A published module version is immutable: Go serves it from the proxy forever, so
 a release is corrected by another release and never by moving a tag.
 
+## [0.11.1] - 2027-01-01
+
+### Fixed
+
+- **A contract is not closed on the day it was registered, nor on a billing day
+  before it.** `CloseDue` ("close the contracts due today") and `Close` closed
+  the period that ended on a billing day even when the contract had been
+  registered on that day or later, so the investor was paid a month early. The
+  first closing is now the first billing day strictly after both the start of
+  the contract and the day its first version was registered, in
+  `Config.Location`; entries dated before it are counted in that closing. An
+  amendment does not put a closing off.
+- `CloseDue` leaves out a contract with no ended period instead of reporting it
+  in `failed`; `Close` refuses it with `nothing_to_close`, as before.
+- The day `nothing_to_close` names is the next closing. It was a month late for
+  a contract that started on the days before its billing day.
+
 ## [0.11.0] - 2026-12-13
 
 ### Added

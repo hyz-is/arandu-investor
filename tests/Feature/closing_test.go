@@ -19,8 +19,22 @@ func day(s string) time.Time {
 	return t
 }
 
-// contractOver registers a contract starting on 2026-09-20, closing on the
-// 20th, with the share given, over the products given or everything.
+// registeredAt dates the registration of a contract version, which the service
+// takes from the clock: a closing depends on that day.
+func registeredAt(t *testing.T, w world, contractID string, at time.Time) {
+	t.Helper()
+	res, err := w.sql.ExecContext(context.Background(),
+		`UPDATE investor_contracts SET created_at = ? WHERE id = ?`, at.UTC(), contractID)
+	if err != nil {
+		t.Fatalf("dating the registration of %s: %v", contractID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("dating the registration of %s touched %d rows, %v", contractID, n, err)
+	}
+}
+
+// contractOver registers a contract on 2026-09-15, starting on 2026-09-20 and
+// closing on the 20th, with the share given, over the products given or everything.
 func contractOver(t *testing.T, w world, owner *investor.Investor, share int64, products ...string) *investor.Contract {
 	t.Helper()
 	terms := investor.ContractRequest{
@@ -32,6 +46,7 @@ func contractOver(t *testing.T, w world, owner *investor.Investor, share int64, 
 	if err != nil {
 		t.Fatalf("registering the contract: %v", err)
 	}
+	registeredAt(t, w, c.ID, day("2026-09-15"))
 	return c
 }
 
@@ -270,6 +285,7 @@ func TestAContractAmendedToStartEarlierClosesFromTheEarlierDay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("registering the contract: %v", err)
 	}
+	registeredAt(t, w, first.ID, day("2026-10-15"))
 	terms.StartsOn = "2026-09-20"
 	amended, err := w.svc.AmendContract(ctx, admin(), first.ID, terms, strings.NewReader("%PDF"))
 	if err != nil {
@@ -284,5 +300,87 @@ func TestAContractAmendedToStartEarlierClosesFromTheEarlierDay(t *testing.T) {
 	if invoice.PeriodStart != "2026-09-20" || invoice.PeriodEnd != "2026-10-20" || invoice.Gross != 1000000 || invoice.Amount != 150000 {
 		t.Fatalf("period %s to %s, gross %d, amount %d; want 2026-09-20 to 2026-10-20, 1000000, 150000",
 			invoice.PeriodStart, invoice.PeriodEnd, invoice.Gross, invoice.Amount)
+	}
+}
+
+// A billing day that is not after the day the contract was registered closes
+// nothing: the first closing is the next one, and it takes the whole period.
+func TestTheFirstClosingIsTheFirstBillingDayAfterTheRegistration(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		registered time.Time
+		closes     bool
+	}{
+		"the day before":                      {day("2026-10-19"), true},
+		"the day before, already next in UTC": {time.Date(2026, 10, 20, 1, 0, 0, 0, time.UTC), true},
+		"the billing day itself":              {day("2026-10-20"), false},
+		"after the billing day":               {day("2026-10-25"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := install(t)
+			ctx := context.Background()
+			ana := registerPerson(t, w, "user-ana", cpfAna)
+			c := contractOver(t, w, ana, 1000)
+			registeredAt(t, w, c.ID, tc.registered)
+			record(t, w, "sale-1", investor.KindSale, "loccrm", "2026-10-05", 100000, 0)
+
+			closed, failed, err := w.svc.CloseDue(ctx, admin(), "2026-10-20")
+			if err != nil || len(failed) != 0 {
+				t.Fatalf("closing what is due on 2026-10-20: failed %v, %v", failed, err)
+			}
+			if tc.closes {
+				if len(closed) != 1 || closed[0].PeriodEnd != "2026-10-20" || closed[0].Amount != 10000 {
+					t.Fatalf("closed %d on 2026-10-20, want the period that ended that day", len(closed))
+				}
+				return
+			}
+			if len(closed) != 0 {
+				t.Fatalf("closed %s to %s (%d), want nothing: the contract was registered on or after the billing day",
+					closed[0].PeriodStart, closed[0].PeriodEnd, closed[0].Amount)
+			}
+
+			// Asked for by hand, the same closing says when the first one is.
+			_, err = w.svc.Close(ctx, admin(), c.ID, "2026-10-20")
+			var errs validation.Errors
+			if !errors.As(err, &errs) || !errs.Has("period") || !strings.Contains(err.Error(), "2026-11-20") {
+				t.Fatalf("closing by hand answered %v, want a refusal naming 2026-11-20", err)
+			}
+
+			record(t, w, "sale-2", investor.KindSale, "loccrm", "2026-11-05", 200000, 0)
+			closed, failed, err = w.svc.CloseDue(ctx, admin(), "2026-11-20")
+			if err != nil || len(failed) != 0 || len(closed) != 1 {
+				t.Fatalf("closing what is due on 2026-11-20: %d closed, failed %v, %v", len(closed), failed, err)
+			}
+			if first := closed[0]; first.PeriodStart != "2026-09-20" || first.PeriodEnd != "2026-11-20" || first.Amount != 30000 {
+				t.Fatalf("the first closing is %s to %s, amount %d; want 2026-09-20 to 2026-11-20, 30000",
+					first.PeriodStart, first.PeriodEnd, first.Amount)
+			}
+		})
+	}
+}
+
+// An amendment is a new version of a contract registered before: it does not
+// put the closing off.
+func TestAnAmendmentOnTheBillingDayDoesNotPutTheClosingOff(t *testing.T) {
+	t.Parallel()
+	w := install(t)
+	ctx := context.Background()
+	ana := registerPerson(t, w, "user-ana", cpfAna)
+	first := contractOver(t, w, ana, 1000)
+	amended, err := w.svc.AmendContract(ctx, admin(), first.ID, investor.ContractRequest{
+		Number: first.Number, SignedOn: "2026-10-20", StartsOn: "2026-09-20",
+		ShareBps: 2000, BillingDay: 20, AllProducts: true,
+		FileName: "aditivo.pdf", FileType: "application/pdf",
+	}, strings.NewReader("%PDF"))
+	if err != nil {
+		t.Fatalf("amending the contract: %v", err)
+	}
+	registeredAt(t, w, amended.ID, day("2026-10-20"))
+	record(t, w, "sale-1", investor.KindSale, "loccrm", "2026-10-05", 100000, 0)
+
+	closed, failed, err := w.svc.CloseDue(ctx, admin(), "2026-10-20")
+	if err != nil || len(failed) != 0 || len(closed) != 1 || closed[0].Amount != 20000 {
+		t.Fatalf("closed %d, failed %v, %v; want the period at the amended share", len(closed), failed, err)
 	}
 }

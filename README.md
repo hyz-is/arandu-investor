@@ -287,6 +287,12 @@ the same call from its scheduler once a day:
 	closed, failed, err := investorModule.Service().CloseDue(ctx, operator, investor.DayOf(time.Now(), loc))
 ```
 
+The first closing of a contract is the first billing day strictly after both
+the day it starts and the day it was registered. A billing day that is not
+after the registration closes nothing: `Close` refuses it and says when the
+first period ends, `CloseDue` leaves the contract out, and the entries dated
+before it are counted in the first closing.
+
 A contract that fails to close does not stop the others: it is reported in
 `failed` and closed on the next run.
 

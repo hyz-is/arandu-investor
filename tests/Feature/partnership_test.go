@@ -28,12 +28,14 @@ func terms(number string, share int64, products ...string) investor.ContractRequ
 	}
 }
 
+// register registers a contract on 2026-09-15, the day it was signed.
 func register(t *testing.T, w world, owner *investor.Investor, in investor.ContractRequest) *investor.Contract {
 	t.Helper()
 	c, err := w.svc.CreateContract(context.Background(), admin(), owner.ID, in, strings.NewReader("%PDF"))
 	if err != nil {
 		t.Fatalf("registering contract %s: %v", in.Number, err)
 	}
+	registeredAt(t, w, c.ID, day("2026-09-15"))
 	return c
 }
 
@@ -337,12 +339,17 @@ func TestAReversalInTheOpenPeriodChangesWhatIsCarried(t *testing.T) {
 		t.Fatalf("first closing: %v", err)
 	}
 	sale := record(t, w, "sale-2", investor.KindSale, "loccrm", "2026-11-05", 900000, 0)
-	if _, err := w.svc.ReverseEntry(ctx, admin(), sale.ID, "chargeback"); err != nil {
+	reversal, err := w.svc.ReverseEntry(ctx, admin(), sale.ID, "chargeback")
+	if err != nil {
 		t.Fatalf("reversing: %v", err)
 	}
-	// The reversal is dated when it is made, so the period that closes after it
-	// is the one that holds both: from the first closing to 20/12, two billing
-	// months of costs.
+	// The reversal is dated when it is made, which this test puts on 25/11: the
+	// period that closes after it is the one that holds both, from the first
+	// closing to 20/12, two billing months of costs.
+	if _, err := w.sql.ExecContext(ctx, `UPDATE investor_entries SET occurred_at = ?, occurred_on = ? WHERE id = ?`,
+		day("2026-11-25").UTC(), "2026-11-25", reversal.ID); err != nil {
+		t.Fatalf("dating the reversal: %v", err)
+	}
 	two, err := w.svc.Close(ctx, admin(), c.ID, "2026-12-20")
 	if err != nil {
 		t.Fatalf("second closing: %v", err)

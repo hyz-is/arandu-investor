@@ -40,10 +40,15 @@ func periodEndFor(asOf Day, billingDay int) Day {
 // on or before asOf, and answers the invoice it produced.
 //
 // The period starts where the last invoice of the contract ended, or on the
-// day the contract started. The entries counted are those of the contract's
-// products not counted before -- which is how an entry dated in a closed period
-// is counted in the next closing instead of reopening the old one. The costs
-// are those of the period's window, shared out over the revenue.
+// day the contract started. The first closing of a contract is the first billing
+// day strictly after both its start and the day it was registered: a billing
+// day that is not after the registration closes nothing, and what is dated
+// before it is counted in the first closing.
+//
+// The entries counted are those of the contract's products not counted before
+// -- which is how an entry dated in a closed period is counted in the next
+// closing instead of reopening the old one. The costs are those of the
+// period's window, shared out over the revenue.
 //
 // Closing the same period twice answers the invoice the first closing made.
 func (s *InvestorService) Close(ctx context.Context, actor security.Subject, contractID string, asOf Day) (*Invoice, error) {
@@ -92,8 +97,10 @@ func (s *InvestorService) recordClosing(ctx context.Context, g security.Grant, a
 }
 
 // CloseDue closes every contract whose billing day is asOf's day: the admin's
-// "close the contracts that are due today". A contract that fails is reported
-// beside the others, and does not stop them.
+// "close the contracts that are due today". A contract with nothing to close
+// yet -- one registered or started on that day or after it -- is not due, and is
+// left out of both answers. A contract that fails is reported beside the
+// others, and does not stop them.
 func (s *InvestorService) CloseDue(ctx context.Context, actor security.Subject, asOf Day) ([]*Invoice, map[string]error, error) {
 	if asOf.IsZero() {
 		return nil, nil, validation.Errors{"as_of": {message("day", dayLayout)}}
@@ -120,6 +127,9 @@ func (s *InvestorService) CloseDue(ctx context.Context, actor security.Subject, 
 			continue
 		}
 		invoice, err := s.closeContract(ctx, actor, g, owner, c.RootID, asOf)
+		if isNothingToClose(err) {
+			continue
+		}
 		if err != nil {
 			failed[c.ID] = err
 			continue
@@ -131,6 +141,13 @@ func (s *InvestorService) CloseDue(ctx context.Context, actor security.Subject, 
 		closed = append(closed, invoice)
 	}
 	return closed, failed, nil
+}
+
+// isNothingToClose reports whether a closing was refused because no period of
+// the contract has ended, the one refusal closeContract files under "period".
+func isNothingToClose(err error) bool {
+	var refused validation.Errors
+	return errors.As(err, &refused) && refused.Has("period")
 }
 
 // closeContract does the closing after the caller authorized and loaded the
@@ -157,8 +174,12 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 	if err != nil {
 		return nil, err
 	}
-	var since Day
+	// It was registered when its first version was.
+	var since, registered Day
 	for _, v := range versions {
+		if day := DayOf(v.CreatedAt, s.location()); registered.IsZero() || day.Before(registered) {
+			registered = day
+		}
 		if !v.StartsOn.IsZero() && (since.IsZero() || v.StartsOn.Before(since)) {
 			since = v.StartsOn
 		}
@@ -174,11 +195,16 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 		since = original.StartsOn
 	}
 
-	end := periodEndFor(asOf, current.BillingDay)
+	closing := periodEndFor(asOf, current.BillingDay)
+	end := closing
 	if !current.EndsOn.IsZero() && current.EndsOn.AddDays(1).Before(end) {
 		end = current.EndsOn.AddDays(1)
 	}
-	start := since
+	// The closing due next is the first billing day strictly after this day.
+	start, after := since, since
+	if after.Before(registered) {
+		after = registered
+	}
 	last, err := Invoices(s.db).Where("root_id", "=", rootID).OrderByDesc("period_end").First(ctx, g)
 	if err != nil {
 		return nil, err
@@ -187,10 +213,10 @@ func (s *InvestorService) closeContract(ctx context.Context, actor security.Subj
 		if last.PeriodEnd == end {
 			return last, nil
 		}
-		start = last.PeriodEnd
+		start, after = last.PeriodEnd, last.PeriodEnd
 	}
-	if !start.Before(end) {
-		return nil, validation.Errors{"period": {message("nothing_to_close", translation.Replace{"number": current.Number, "day": string(periodEndFor(start.AddDays(32), current.BillingDay))})}}
+	if !after.Before(closing) || !start.Before(end) {
+		return nil, validation.Errors{"period": {message("nothing_to_close", translation.Replace{"number": current.Number, "day": string(NextPayDay(current.BillingDay, after.AddDays(1)))})}}
 	}
 
 	contract, err := s.scopeOfContract(ctx, g, current)

@@ -127,6 +127,12 @@ func run(ctx context.Context) error {
 		AllProducts: true, FileName: "contrato.pdf", FileType: "application/pdf",
 	}, strings.NewReader("%PDF-1.4 assinado")))
 	fmt.Printf("  %s v%d\n", contract.Number, contract.Version)
+	// The example tells a story of 2026, so the registration is dated to it: a
+	// contract's first closing is the first billing day after it was
+	// registered. An application never does this.
+	if _, err := pool.ExecContext(ctx, `UPDATE investor_contracts SET created_at = ? WHERE id = ?`, at(2026, 9, 15), contract.ID); err != nil {
+		return err
+	}
 
 	say("record", "the application reports its money: a sale with the gateway's fee, and a renewal")
 	for _, e := range []investor.EntryRequest{
